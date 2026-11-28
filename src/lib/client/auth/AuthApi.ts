@@ -1,4 +1,4 @@
-import { request } from '../Api';
+import { ApiError, request } from '../Api';
 import { INVITE_CODE_HEADER, type RegistrationMode } from '#lib/registration.js';
 
 /** The current user as returned by `/api/user`. Binary fields are base64 encoded. */
@@ -11,6 +11,18 @@ export interface ServerUser {
 	salt: string;
 	nonce: string;
 	kdfIterations: number;
+	twoFactorEnabled?: boolean | null;
+}
+
+/**
+ * Thrown by signing in when the account also needs a code from an authenticator app (or a backup
+ * code): there's no session until {@link verifyTotp} or {@link verifyBackupCode} gets one. A 401,
+ * like other sign-ins that didn't get a session.
+ */
+export class TwoFactorRequiredError extends ApiError {
+	constructor() {
+		super('A code from the authenticator app is needed', 401, 'TWO_FACTOR_REQUIRED');
+	}
 }
 
 async function postAuth(
@@ -26,9 +38,42 @@ async function postAuth(
 	return response.json();
 }
 
-export function signInUsername(username: string, password: string) {
-	return postAuth('sign-in/username', { username, password, rememberMe: true }) as Promise<{
-		user: { id: string };
+export async function signInUsername(username: string, password: string) {
+	const result = (await postAuth('sign-in/username', { username, password, rememberMe: true })) as
+		{ user: { id: string } } | { twoFactorRedirect: true };
+	if ('twoFactorRedirect' in result) throw new TwoFactorRequiredError();
+	return result;
+}
+
+/** Finishes signing in with a code from the authenticator app; or, while setting it up, checks one. */
+export function verifyTotp(code: string) {
+	return postAuth('two-factor/verify-totp', { code });
+}
+
+/** Finishes signing in with a backup code, which then can't be used again. */
+export function verifyBackupCode(code: string) {
+	return postAuth('two-factor/verify-backup-code', { code });
+}
+
+/**
+ * Starts setting up two-factor authentication: it's on once a code from the app is verified with
+ * {@link verifyTotp}. Needs the auth key, as the server password.
+ */
+export function enableTwoFactor(authKey: string) {
+	return postAuth('two-factor/enable', { password: authKey }) as Promise<{
+		totpURI: string;
+		backupCodes: string[];
+	}>;
+}
+
+export function disableTwoFactor(authKey: string) {
+	return postAuth('two-factor/disable', { password: authKey });
+}
+
+/** New backup codes, which replace the ones there were. */
+export function generateBackupCodes(authKey: string) {
+	return postAuth('two-factor/generate-backup-codes', { password: authKey }) as Promise<{
+		backupCodes: string[];
 	}>;
 }
 

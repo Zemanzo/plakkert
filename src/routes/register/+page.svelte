@@ -15,6 +15,7 @@
 		restoreErrorMessage
 	} from '#lib/client/backup/Backup.js';
 	import Button from '#lib/client/components/Button.svelte';
+	import PasswordInput from '#lib/client/components/PasswordInput.svelte';
 	import type { BackupManifest } from '#lib/backup.js';
 	import type { RegistrationMode } from '#lib/registration.js';
 
@@ -163,9 +164,8 @@
 			required
 		/>
 		<label for="password">{backup ? 'Backup’s password' : 'Password'}</label>
-		<input
+		<PasswordInput
 			id="password"
-			type="password"
 			name="password"
 			autocomplete="new-password"
 			bind:value={password}

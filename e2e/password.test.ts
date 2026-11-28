@@ -219,3 +219,48 @@ test('an older account’s key is encrypted again at login, without logging out 
 	await logIn(page, username);
 	await expect(page.getByText('Written with the upgraded key')).toBeVisible();
 });
+
+/**
+ * Checks that every password field on the page can show what's typed, and hide it again.
+ *
+ * @returns How many there are.
+ */
+async function checkShowPassword(page: Page) {
+	const fields = page.locator('.passwordInput');
+	const count = await fields.count();
+	// None without the button.
+	await expect(page.locator('input[type=password]')).toHaveCount(count);
+	for (let i = 0; i < count; i++) {
+		const input = fields.nth(i).locator('input');
+		await input.fill(`secret ${i}`);
+		await fields.nth(i).getByRole('button', { name: 'Show password' }).click();
+		await expect(input).toHaveAttribute('type', 'text');
+		await expect(input).toHaveValue(`secret ${i}`);
+		await fields.nth(i).getByRole('button', { name: 'Hide password' }).click();
+		await expect(input).toHaveAttribute('type', 'password');
+	}
+	return count;
+}
+
+test('every password field can show what’s typed', async ({ app }) => {
+	const visitor = await app.open('visitor');
+	for (const [path, count] of [
+		['/login', 1],
+		['/register', 1],
+		['/recover', 2]
+	] as const) {
+		await visitor.page.goto(url(path));
+		await expect(visitor.page.locator('.passwordInput').first()).toBeVisible();
+		expect(await checkShowPassword(visitor.page), path).toBe(count);
+	}
+
+	const { page } = await app.register(uniqueName('show'));
+	await page.goto(url('/settings'));
+	await page.getByRole('button', { name: 'Change', exact: true }).click();
+	await page.getByRole('button', { name: 'Replace', exact: true }).click();
+	await page.getByRole('button', { name: 'Set up', exact: true }).click();
+	// Changing the password, the recovery key, two-factor authentication, and the export's zip.
+	await expect(page.locator('.passwordInput')).toHaveCount(6);
+	expect(await checkShowPassword(page)).toBe(6);
+	await expect(page.getByLabel('Current password')).toHaveAttribute('type', 'password');
+});

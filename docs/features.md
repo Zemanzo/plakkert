@@ -81,8 +81,11 @@ Ten note colors, and plain text, bold, italics, inline code, code blocks and che
 
 - Notes are locked again when the app is closed, unless "Stay logged in" is turned on in the
   settings. It then stays unlocked on that device until it hasn't been used for 30 days.
-- Changing your password (in the settings) logs out your other devices. A forgotten password can't
-  be reset, as it's what unlocks your notes.
+- Changing your password (in the settings) logs out your other devices. A forgotten password can
+  only be replaced with your recovery key, shown when you make your account, or made anew in the
+  settings: nobody else can unlock your notes.
+- Optional two-factor authentication (in the settings): logging in on another device then also
+  needs a code from an authenticator app, or one of 10 backup codes, each good for one login.
 - Registration is invite-only by default; see [Self-hosting](self-hosting.md#registration).
 
 ## Phones

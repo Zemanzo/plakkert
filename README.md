@@ -6,7 +6,7 @@ A true end-to-end encrypted notes web app, built to work both offline & online.
 
 ![Image of the main app screen](example.png)
 
-**End-to-end encryption · Works offline · Sync across devices · Sharing (view or edit) · Tags · Archive · Trash · Drag & drop ordering · Multi-select · Hidden notes · Note history · Search · Ten colors · Light & dark themes · Checklists & code blocks · Google Keep import · Markdown export · Encrypted backups · Optional MCP for AI assistants · Installable PWA · Self-hostable · Invite-only sign-up · No email**
+**End-to-end encryption · Works offline · Sync across devices · Sharing (view or edit) · Tags · Archive · Trash · Drag & drop ordering · Multi-select · Hidden notes · Note history · Search · Ten colors · Light & dark themes · Checklists & code blocks · Google Keep import · Markdown export · Encrypted backups · Optional MCP for AI assistants · Installable PWA · Self-hostable · Invite-only sign-up · Optional two-factor authentication · No email**
 
 ## Your notes are yours
 
