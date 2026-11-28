@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { confirmation } from '../components/Confirmation.svelte';
+	import { toasts } from '../components/ToastStore.svelte';
 	import { fetchHistoryEnabled, setHistoryEnabled } from '../history/NoteHistory';
 
 	// Whether the user keeps the history of their notes. Kept on the server, which keeps the
@@ -36,12 +37,12 @@
 			}
 		}
 		busy = true;
-		problem = null;
 		try {
 			enabled = (await setHistoryEnabled(userId, on)) !== null;
 		} catch (error) {
 			console.warn('Could not change whether history is kept', error);
-			problem = 'Note history couldn’t be changed. Are you online?';
+			// In a toast rather than a row of its own, so the settings don't change size.
+			toasts.show('Note history couldn’t be changed. Are you online?');
 			input.checked = enabled ?? false;
 		} finally {
 			busy = false;

@@ -1,5 +1,5 @@
 import { generateKeyPairSync, webcrypto } from 'node:crypto';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import {
 	expect,
 	INVITE_CODE,
@@ -221,15 +221,15 @@ test('an older account’s key is encrypted again at login, without logging out 
 });
 
 /**
- * Checks that every password field on the page can show what's typed, and hide it again.
+ * Checks that every password field on the page (or in part of it) can show what's typed, and hide it again.
  *
  * @returns How many there are.
  */
-async function checkShowPassword(page: Page) {
-	const fields = page.locator('.passwordInput');
+async function checkShowPassword(scope: Page | Locator) {
+	const fields = scope.locator('.passwordInput');
 	const count = await fields.count();
 	// None without the button.
-	await expect(page.locator('input[type=password]')).toHaveCount(count);
+	await expect(scope.locator('input[type=password]')).toHaveCount(count);
 	for (let i = 0; i < count; i++) {
 		const input = fields.nth(i).locator('input');
 		await input.fill(`secret ${i}`);
@@ -256,11 +256,20 @@ test('every password field can show what’s typed', async ({ app }) => {
 
 	const { page } = await app.register(uniqueName('show'));
 	await page.goto(url('/settings'));
-	await page.getByRole('button', { name: 'Change', exact: true }).click();
-	await page.getByRole('button', { name: 'Replace', exact: true }).click();
-	await page.getByRole('button', { name: 'Set up', exact: true }).click();
-	// Changing the password, the recovery key, two-factor authentication, and the export's zip.
-	await expect(page.locator('.passwordInput')).toHaveCount(6);
-	expect(await checkShowPassword(page)).toBe(6);
-	await expect(page.getByLabel('Current password')).toHaveAttribute('type', 'password');
+	// The export's zip.
+	await expect(page.locator('.passwordInput')).toHaveCount(1);
+	expect(await checkShowPassword(page)).toBe(1);
+	// Changing the password, the recovery key, and two-factor authentication, each in a dialog.
+	for (const [button, count] of [
+		['Change', 3],
+		['Replace', 1],
+		['Set up', 1]
+	] as const) {
+		await page.getByRole('button', { name: button, exact: true }).click();
+		const dialog = page.getByRole('dialog');
+		await expect(dialog.locator('.passwordInput').first()).toBeVisible();
+		expect(await checkShowPassword(dialog), button).toBe(count);
+		await dialog.getByRole('button', { name: 'Cancel' }).click();
+		await expect(dialog).toHaveCount(0);
+	}
 });

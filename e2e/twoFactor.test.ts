@@ -47,7 +47,7 @@ async function setUpTwoFactor(page: Page) {
 	await page.goto(url('/settings'));
 	await page.getByRole('button', { name: 'Set up', exact: true }).click();
 	await page.getByLabel('Your password').fill(PASSWORD);
-	await page.getByRole('button', { name: 'Set up', exact: true }).click();
+	await page.getByRole('button', { name: 'Continue' }).click();
 
 	await expect(page.getByRole('img', { name: 'QR code for your authenticator app' })).toBeVisible();
 	const key = (await page.getByLabel('Key for your authenticator app').textContent())!.trim();
@@ -85,10 +85,10 @@ test('with two-factor authentication, logging in needs a code from the app, or a
 		await a.page.goto(url('/settings'));
 		await a.page.getByRole('button', { name: 'Set up', exact: true }).click();
 		await a.page.getByLabel('Your password').fill('not my password');
-		await a.page.getByRole('button', { name: 'Set up', exact: true }).click();
+		await a.page.getByRole('button', { name: 'Continue' }).click();
 		await expect(a.page.getByText('The password is wrong.')).toBeVisible();
 		await a.page.getByLabel('Your password').fill(PASSWORD);
-		await a.page.getByRole('button', { name: 'Set up', exact: true }).click();
+		await a.page.getByRole('button', { name: 'Continue' }).click();
 
 		key = (await a.page.getByLabel('Key for your authenticator app').textContent())!.trim();
 		expect(key.replace(/\s/g, '')).toMatch(/^[A-Z2-7]+=*$/);
@@ -156,9 +156,9 @@ test('turning two-factor authentication off needs the password', async ({ app })
 	const { codes } = await setUpTwoFactor(page);
 
 	await test.step('new backup codes replace the old ones', async () => {
-		await page.getByRole('button', { name: 'New backup codes' }).click();
+		await page.getByRole('button', { name: 'Manage' }).click();
 		await page.getByLabel('Your password').fill(PASSWORD);
-		await page.getByRole('button', { name: 'Make new backup codes' }).click();
+		await page.getByRole('button', { name: 'New backup codes' }).click();
 		const list = page.getByRole('list', { name: 'Backup codes' }).locator('li');
 		await expect(list).toHaveCount(10);
 		expect(await list.allTextContents()).not.toContain(codes[1]);
@@ -173,10 +173,9 @@ test('turning two-factor authentication off needs the password', async ({ app })
 	});
 
 	await test.step('after turning it off, the password is enough again', async () => {
-		await page.getByRole('button', { name: 'Turn off', exact: true }).click();
+		await page.getByRole('button', { name: 'Manage' }).click();
 		await page.getByLabel('Your password').fill(PASSWORD);
 		await page.getByRole('button', { name: 'Turn off', exact: true }).click();
-		await page.getByRole('dialog').getByRole('button', { name: 'Turn off' }).click();
 		await expect(page.getByRole('button', { name: 'Set up', exact: true })).toBeVisible();
 
 		const other = await app.open('password only');

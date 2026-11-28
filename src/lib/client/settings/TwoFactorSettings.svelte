@@ -1,8 +1,9 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import AnchoredDialog from '../components/AnchoredDialog.svelte';
 	import Button from '../components/Button.svelte';
 	import PasswordInput from '../components/PasswordInput.svelte';
-	import { confirmation } from '../components/Confirmation.svelte';
+	import { toasts } from '../components/ToastStore.svelte';
 	import { ApiError, OfflineError } from '../Api';
 	import { WrongPasswordError } from '../auth/Account';
 	import {
@@ -16,22 +17,28 @@
 	import { downloadBlob } from '../serialization/TextAndMarkdown';
 
 	// Optional two-factor authentication: logging in on a new device then also needs a code from an
-	// authenticator app, or a backup code. Changing it needs the password, and a connection.
+	// authenticator app, or a backup code. Changing it needs the password, and a connection. That
+	// happens in a dialog, and the row takes the room of its longest description, so the settings
+	// don't change size (see Settings.svelte).
 
 	let { username }: { username: string } = $props();
-	/** Ties the labels to their fields. */
+	/** Ties the labels to their fields, and the dialog to its button. */
 	const id = $props.id();
+	const anchor = `--two-factor-${id}`;
 
 	/** Null while that isn't known, e.g. offline. */
 	let enabled = $state<boolean | null>(null);
-	/** What the password is asked for. */
-	let action = $state<'start' | 'backupCodes' | 'turnOff' | null>(null);
+	let loadProblem = $state(false);
+
+	/** What the dialog shows: the password first, then setting up the app, then backup codes. */
+	type Step =
+		| { name: 'password' }
+		| { name: 'setup'; qr: string; secret: string; backupCodes: string[] }
+		| { name: 'codes'; codes: string[] };
+	let open = $state(false);
+	let step = $state<Step>({ name: 'password' });
 	let password = $state('');
-	/** While setting it up: what the app needs, and the code it gives back. */
-	let setup = $state<{ qr: string; secret: string; backupCodes: string[] } | null>(null);
 	let code = $state('');
-	/** Backup codes to show once, after setting it up or making new ones. */
-	let shownCodes = $state<string[] | null>(null);
 	let busy = $state(false);
 	let problem = $state<string | null>(null);
 
@@ -40,15 +47,15 @@
 			enabled = await isTwoFactorEnabled();
 		} catch (error) {
 			console.warn('Could not check two-factor authentication', error);
-			problem = 'This needs a connection to the server.';
+			loadProblem = true;
 		}
 	});
 
-	function reset() {
-		action = null;
+	function start() {
+		step = { name: 'password' };
 		password = code = '';
-		setup = null;
 		problem = null;
+		open = true;
 	}
 
 	function messageFor(error: unknown) {
@@ -86,35 +93,31 @@
 
 	function onPasswordSubmit(event: SubmitEvent) {
 		event.preventDefault();
+		const action = (event.submitter as HTMLButtonElement | null)?.value;
 		run(async () => {
 			if (action === 'start') {
 				const { link, secret, backupCodes } = await startTwoFactor(password);
-				setup = { qr: await qrCode(link), secret, backupCodes };
+				step = { name: 'setup', qr: await qrCode(link), secret, backupCodes };
 			} else if (action === 'backupCodes') {
-				shownCodes = await newBackupCodes(password);
+				step = { name: 'codes', codes: await newBackupCodes(password) };
 			} else if (action === 'turnOff') {
-				const confirmed = await confirmation.ask({
-					title: 'Turn off two-factor authentication?',
-					message: 'Logging in will need only your password again. Your backup codes stop working.',
-					confirmLabel: 'Turn off',
-					danger: true
-				});
-				if (!confirmed) return;
 				await turnOffTwoFactor(password);
 				enabled = false;
+				open = false;
+				toasts.show('Two-factor authentication is off. Logging in needs only your password.');
 			}
-			action = null;
 			password = '';
 		});
 	}
 
 	function onCodeSubmit(event: SubmitEvent) {
 		event.preventDefault();
+		if (step.name !== 'setup') return;
+		const { backupCodes } = step;
 		run(async () => {
 			await confirmTwoFactor(code);
-			shownCodes = setup!.backupCodes;
 			enabled = true;
-			reset();
+			step = { name: 'codes', codes: backupCodes };
 		});
 	}
 
@@ -139,154 +142,184 @@
 		);
 	}
 
-	const passwordLabels = {
-		start: 'Set up',
-		backupCodes: 'Make new backup codes',
-		turnOff: 'Turn off'
+	const view = $derived(
+		loadProblem ? 'offline' : enabled ? 'on' : enabled === false ? 'off' : 'loading'
+	);
+	const titles = {
+		password: '',
+		setup: 'Set up your authenticator app',
+		codes: 'Your backup codes'
 	};
+	const title = $derived(
+		step.name === 'password'
+			? enabled
+				? 'Two-factor authentication'
+				: 'Set up two-factor authentication'
+			: titles[step.name]
+	);
 </script>
 
 <div class="preferenceItem">
-	<div class="twoFactor">
-		<div class="heading">
-			<div>
-				<h3>Two-factor authentication</h3>
-				<p>
-					{#if enabled}
-						On: logging in on another device also needs a code from your authenticator app.
-					{:else}
-						Logging in on another device then also needs a code from an authenticator app, so your
-						password alone isn’t enough.
-					{/if}
-				</p>
-			</div>
-			{#if enabled === false && !action && !setup && !shownCodes}
-				<Button class="sm" onclick={() => (action = 'start')}>Set up</Button>
-			{/if}
+	<div>
+		<h3>Two-factor authentication</h3>
+		<div class="alternatives">
+			<p class:inactive={view !== 'on'}>
+				On: logging in on another device also needs a code from your authenticator app.
+			</p>
+			<p class:inactive={view === 'on' || view === 'offline'}>
+				Logging in on another device then also needs a code from an authenticator app, so your
+				password alone isn’t enough.
+			</p>
+			<p class:inactive={view !== 'offline'} class="error">
+				This needs a connection to the server.
+			</p>
 		</div>
+	</div>
+	<div class="alternatives">
+		<Button
+			class="sm {view === 'off' ? '' : 'inactive'}"
+			style="anchor-name: {view === 'off' ? anchor : 'none'}"
+			onclick={start}
+		>
+			Set up
+		</Button>
+		<Button
+			class="sm {view === 'on' ? '' : 'inactive'}"
+			style="anchor-name: {view === 'on' ? anchor : 'none'}"
+			onclick={start}
+		>
+			Manage
+		</Button>
+	</div>
 
-		{#if shownCodes}
-			<div class="codes">
-				<p>
-					Your backup codes, for when you lose your authenticator app. Each one logs you in once.
-					Save them somewhere safe: they’re shown only now.
-				</p>
-				<ul aria-label="Backup codes">
-					{#each shownCodes as backupCode (backupCode)}
-						<li>{backupCode}</li>
-					{/each}
-				</ul>
-				<div class="actions">
-					<Button
-						type="button"
-						class="sm"
-						--bg="var(--color-input-background)"
-						--text="var(--color-text-primary)"
-						onclick={() => downloadCodes(shownCodes!)}
-					>
-						Download
-					</Button>
-					<Button type="button" class="sm" onclick={() => (shownCodes = null)}>
-						I’ve saved them
-					</Button>
-				</div>
-			</div>
-		{:else if setup}
-			<form class="setup" onsubmit={onCodeSubmit}>
-				<p>Scan this with your authenticator app, such as Aegis, 2FAS or Google Authenticator:</p>
-				<div class="qr" role="img" aria-label="QR code for your authenticator app">
-					<!-- eslint-disable-next-line svelte/no-at-html-tags -- an SVG made here from the link -->
-					{@html setup.qr}
-				</div>
-				<p>Or type in this key instead:</p>
-				<output class="secret" aria-label="Key for your authenticator app">
-					{grouped(setup.secret)}
-				</output>
-				<label>
-					Then enter the code it shows
-					<input
-						inputmode="numeric"
-						autocomplete="one-time-code"
-						bind:value={code}
-						disabled={busy}
-						required
-					/>
-				</label>
-				<div class="actions">
-					<Button type="submit" class="sm" disabled={busy}>
-						{busy ? 'Checking…' : 'Turn on'}
-					</Button>
-					<Button
-						type="button"
-						class="sm"
-						--bg="var(--color-input-background)"
-						--text="var(--color-text-primary)"
-						disabled={busy}
-						onclick={reset}
-					>
-						Cancel
-					</Button>
-				</div>
-			</form>
-		{:else if action}
+	<AnchoredDialog {anchor} bind:open {title} dismissible={!busy && step.name !== 'codes'}>
+		{#if step.name === 'password'}
 			<form onsubmit={onPasswordSubmit}>
 				<input type="text" autocomplete="username" value={username} hidden readonly />
+				{#if enabled}
+					<p>
+						New backup codes replace the ones you have. Turning it off lets you log in with only
+						your password again, and your backup codes stop working.
+					</p>
+				{/if}
 				<div class="field">
-					<label for="{id}-1">Your password</label>
+					<label for="{id}-password">Your password</label>
 					<PasswordInput
-						id="{id}-1"
+						id="{id}-password"
 						autocomplete="current-password"
 						bind:value={password}
 						disabled={busy}
 						required
 					/>
 				</div>
+				{#if problem}
+					<p class="error" aria-live="polite">{problem}</p>
+				{/if}
 				<div class="actions">
-					<Button type="submit" class="sm" disabled={busy}>
-						{busy ? 'Checking…' : passwordLabels[action]}
-					</Button>
 					<Button
 						type="button"
 						class="sm"
 						--bg="var(--color-input-background)"
 						--text="var(--color-text-primary)"
 						disabled={busy}
-						onclick={reset}
+						onclick={() => (open = false)}
 					>
 						Cancel
 					</Button>
+					{#if enabled}
+						<Button
+							type="submit"
+							class="sm"
+							value="turnOff"
+							--bg="var(--color-red)"
+							disabled={busy}
+						>
+							Turn off
+						</Button>
+						<Button type="submit" class="sm" value="backupCodes" disabled={busy}>
+							New backup codes
+						</Button>
+					{:else}
+						<Button type="submit" class="sm" value="start" disabled={busy}>
+							{busy ? 'Checking…' : 'Continue'}
+						</Button>
+					{/if}
 				</div>
 			</form>
-		{:else if enabled}
+		{:else if step.name === 'setup'}
+			<form onsubmit={onCodeSubmit}>
+				<p>Scan this with your authenticator app, such as Aegis, 2FAS or Google Authenticator:</p>
+				<div class="qr" role="img" aria-label="QR code for your authenticator app">
+					<!-- eslint-disable-next-line svelte/no-at-html-tags -- an SVG made here from the link -->
+					{@html step.qr}
+				</div>
+				<p>Or type in this key instead:</p>
+				<output class="secret" aria-label="Key for your authenticator app">
+					{grouped(step.secret)}
+				</output>
+				<div class="field">
+					<label for="{id}-code">Then enter the code it shows</label>
+					<input
+						id="{id}-code"
+						inputmode="numeric"
+						autocomplete="one-time-code"
+						bind:value={code}
+						disabled={busy}
+						required
+					/>
+				</div>
+				{#if problem}
+					<p class="error" aria-live="polite">{problem}</p>
+				{/if}
+				<div class="actions">
+					<Button
+						type="button"
+						class="sm"
+						--bg="var(--color-input-background)"
+						--text="var(--color-text-primary)"
+						disabled={busy}
+						onclick={() => (open = false)}
+					>
+						Cancel
+					</Button>
+					<Button type="submit" class="sm" disabled={busy}>
+						{busy ? 'Checking…' : 'Turn on'}
+					</Button>
+				</div>
+			</form>
+		{:else}
+			<p>
+				For when you lose your authenticator app: each one logs you in once. Save them somewhere
+				safe, as they’re shown only now.
+			</p>
+			<ul aria-label="Backup codes">
+				{#each step.codes as backupCode (backupCode)}
+					<li>{backupCode}</li>
+				{/each}
+			</ul>
 			<div class="actions">
 				<Button
+					type="button"
 					class="sm"
 					--bg="var(--color-input-background)"
 					--text="var(--color-text-primary)"
-					onclick={() => (action = 'backupCodes')}
+					onclick={() => step.name === 'codes' && downloadCodes(step.codes)}
 				>
-					New backup codes
+					Download
 				</Button>
-				<Button
-					class="sm"
-					--bg="var(--color-input-background)"
-					--text="var(--color-text-primary)"
-					onclick={() => (action = 'turnOff')}
-				>
-					Turn off
-				</Button>
+				<Button type="button" class="sm" onclick={() => (open = false)}>I’ve saved them</Button>
 			</div>
 		{/if}
-		{#if problem}
-			<p class="error" aria-live="polite">{problem}</p>
-		{/if}
-	</div>
+	</AnchoredDialog>
 </div>
 
 <style>
 	/* Like the settings' other rows, whose styles are Settings.svelte's own. */
 	.preferenceItem {
 		display: flex;
+		justify-content: space-between;
+		align-items: center;
+		gap: var(--spacing-md);
 		min-height: 3rem;
 		padding: var(--spacing-sm) var(--spacing-md);
 		background-color: #fff1;
@@ -301,88 +334,48 @@
 			border-radius: var(--radius-md);
 		}
 
-		p {
+		> div > .alternatives > p {
 			font-size: 0.8rem;
 			color: var(--color-text-muted);
 			line-height: 1.2;
-		}
-	}
 
-	.twoFactor {
-		display: flex;
-		flex-direction: column;
-		gap: var(--spacing-md);
-		flex: 1;
-		padding-bottom: var(--spacing-sm);
-
-		.heading {
-			display: flex;
-			justify-content: space-between;
-			align-items: center;
-			gap: var(--spacing-md);
+			&.error {
+				color: var(--color-red);
+			}
 		}
 
 		h3 {
 			font-weight: 500;
 		}
+	}
 
-		form,
-		.codes {
-			display: flex;
-			flex-direction: column;
-			gap: var(--spacing-md);
+	.qr {
+		align-self: center;
+		width: 12rem;
+		line-height: 0;
 
-			p {
-				color: var(--color-text-primary);
-			}
-		}
-
-		label,
-		.field {
-			display: flex;
-			flex-direction: column;
-			gap: var(--spacing-xs);
-			max-width: 20rem;
-			font-size: 0.85rem;
-		}
-
-		.qr {
-			align-self: flex-start;
-			width: 12rem;
-			line-height: 0;
-
-			:global(svg) {
-				width: 100%;
-				height: auto;
-				border-radius: var(--radius-md);
-			}
-		}
-
-		.secret {
-			align-self: flex-start;
-			padding: var(--spacing-sm) var(--spacing-md);
+		:global(svg) {
+			width: 100%;
+			height: auto;
 			border-radius: var(--radius-md);
-			background: var(--color-input-background);
-			font-family: ui-monospace, monospace;
-			overflow-wrap: anywhere;
-			user-select: all;
 		}
+	}
 
-		ul {
-			display: grid;
-			grid-template-columns: repeat(2, max-content);
-			gap: var(--spacing-xs) var(--spacing-xl);
-			font-family: ui-monospace, monospace;
-		}
+	.secret {
+		align-self: center;
+		padding: var(--spacing-sm) var(--spacing-md);
+		border-radius: var(--radius-md);
+		background: var(--color-input-background);
+		font-family: ui-monospace, monospace;
+		overflow-wrap: anywhere;
+		user-select: all;
+	}
 
-		.actions {
-			display: flex;
-			flex-wrap: wrap;
-			gap: var(--spacing-sm);
-		}
-
-		.error {
-			color: var(--color-red);
-		}
+	ul {
+		display: grid;
+		grid-template-columns: repeat(2, max-content);
+		justify-content: center;
+		gap: var(--spacing-xs) var(--spacing-xl);
+		font-family: ui-monospace, monospace;
 	}
 </style>

@@ -161,8 +161,12 @@ test('importing something that is not a Keep takeout explains why', async ({ app
 	const { page } = await app.register(uniqueName('badImport'));
 
 	await chooseFile(page, 'notes.zip', strToU8('not a zip'));
-	await expect(importStatus(page)).toHaveText('This file isn’t a .zip file, or it’s damaged.');
+	await expect(importStatus(page).locator('.error')).toHaveText(
+		'This file isn’t a .zip file, or it’s damaged.'
+	);
 
 	await chooseFile(page, 'photos.zip', zipSync({ 'Takeout/Photos/photo.jpg': new Uint8Array(4) }));
-	await expect(importStatus(page)).toHaveText('There are no Google Keep notes in this file.');
+	await expect(importStatus(page).locator('.error')).toHaveText(
+		'There are no Google Keep notes in this file.'
+	);
 });

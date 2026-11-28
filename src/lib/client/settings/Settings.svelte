@@ -1,4 +1,5 @@
 <script lang="ts">
+	import AnchoredDialog from '../components/AnchoredDialog.svelte';
 	import Button from '../components/Button.svelte';
 	import { localUser } from '../User.svelte';
 	import { db } from '../Database';
@@ -10,7 +11,6 @@
 	import type { ImportPlan } from '../import/ImportPlan';
 	import { tagHref } from '../tags/TagLinks';
 	import BackupSettings from './BackupSettings.svelte';
-	import { columnHeight, columnsNeeded, columnsThatFit } from './Columns';
 	import ExportAll from './ExportAll.svelte';
 	import HistorySettings from './HistorySettings.svelte';
 	import McpSettings from './McpSettings.svelte';
@@ -106,62 +106,9 @@
 	const notesCount = (count: number) => (count === 1 ? '1 note' : `${count} notes`);
 	const were = (count: number) => (count === 1 ? 'was' : 'were');
 	const MAX_FAILED_NAMES = 3;
-
-	// The sections fill as many columns as fit, MCP one of its own; see Columns.ts.
-	let sectionEl = $state<HTMLElement>();
-	let mainEl = $state<HTMLElement>();
-	let probeEl = $state<HTMLElement>();
-	let footerEl = $state<HTMLElement>();
-	/** The size of the sections' container, or null for one column, as tall as it is. */
-	let layout = $state<{ height: number; width: number } | null>(null);
-
-	function arrange() {
-		if (!sectionEl || !mainEl || !probeEl) return;
-		const style = getComputedStyle(mainEl);
-		const gap = parseFloat(style.rowGap) || 0;
-		const columnGap = parseFloat(style.columnGap) || 0;
-		const columnWidth = probeEl.offsetWidth;
-		const fit = columnsThatFit(mainEl.parentElement!.clientWidth, columnWidth, columnGap);
-		const columns = mcpAvailable && fit > 1 ? fit - 1 : fit;
-
-		// Unrounded, unlike offsetHeight: with rounded heights, a column could be a fraction of a pixel
-		// too low for its sections, and the last one would go on in a column there's no room for.
-		const heights = [...mainEl.children].map((section) => section.getBoundingClientRect().height);
-		const top =
-			mainEl.getBoundingClientRect().top -
-			sectionEl.getBoundingClientRect().top +
-			sectionEl.scrollTop;
-		// The footer goes below the columns, and should fit on the screen with them.
-		const footer = footerEl
-			? footerEl.offsetHeight + parseFloat(getComputedStyle(footerEl).marginTop)
-			: 0;
-		const height = columnHeight(heights, {
-			gap,
-			available: sectionEl.clientHeight - top - footer,
-			columns
-		});
-		if (height === null) {
-			layout = null;
-			return;
-		}
-		const used = columnsNeeded(heights, gap, height);
-		layout = { height: Math.ceil(height), width: used * columnWidth + (used - 1) * columnGap };
-	}
-
-	$effect(() => {
-		if (!sectionEl || !mainEl || !probeEl) return;
-		void mcpAvailable;
-		// Again when the window changes, and when a section does, e.g. while importing.
-		const observer = new ResizeObserver(() => arrange());
-		observer.observe(sectionEl);
-		observer.observe(probeEl);
-		for (const section of mainEl.children) observer.observe(section);
-		arrange();
-		return () => observer.disconnect();
-	});
 </script>
 
-<section bind:this={sectionEl}>
+<section>
 	{#if localUser.isLoading}
 		<p>Loading settings...</p>
 	{:else if !localUser.data}
@@ -175,14 +122,11 @@
 			{/if}
 			<p class="loggedInAs">Logged in as {localUser.data.username}</p>
 		</div>
-		<div class="columns">
-			<div class="probe" bind:this={probeEl} aria-hidden="true"></div>
-			<div
-				class="column main"
-				bind:this={mainEl}
-				style:height={layout ? `${layout.height}px` : null}
-				style:width={layout ? `${layout.width}px` : null}
-			>
+		<!-- The sections go down as many columns as fit, MCP in one of its own, all in CSS. They
+		     don't change size once they're loaded: what would make them, e.g. a form, opens in a
+		     dialog, so they never move to another column while the user is working with them. -->
+		<div class="columns" class:withMcp={mcpAvailable}>
+			<div class="main">
 				<div class="preferencesList">
 					<h2>Preferences</h2>
 					<div class="preferenceItem">
@@ -259,10 +203,43 @@
 							<div>
 								<label for="import-{source.id}">{source.name}</label>
 								<p>{source.description} Imported notes get the tag “{source.tag}”.</p>
+							</div>
+							<input
+								bind:this={fileInputs[source.id]}
+								id="import-{source.id}"
+								type="file"
+								accept={source.accept}
+								hidden
+								onchange={(event) => {
+									const file = event.currentTarget.files?.[0];
+									event.currentTarget.value = '';
+									if (file) readImport(source, file);
+								}}
+							/>
+							<Button
+								class="sm"
+								style="anchor-name: --import-{source.id}"
+								disabled={isImporting}
+								onclick={() => fileInputs[source.id]?.click()}
+							>
+								Choose file
+							</Button>
+							<AnchoredDialog
+								anchor="--import-{source.id}"
+								open={state !== null}
+								title="Import from {source.name}"
+								dismissible={!isImporting}
+								onclose={() => {
+									if (!isImporting) importState = null;
+								}}
+							>
 								{#if state}
 									<div class="importStatus" aria-live="polite">
 										{#if state.step === 'failed'}
 											<p class="error">{state.error}</p>
+											<div class="importActions">
+												<Button class="sm" onclick={() => (importState = null)}>OK</Button>
+											</div>
 										{:else if state.step === 'reading'}
 											<p>
 												{state.total > 0
@@ -277,6 +254,9 @@
 												<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- tagHref resolves it -->
 												<a href={tagHref(source.tag)}>View them</a>
 											</p>
+											<div class="importActions">
+												<Button class="sm" onclick={() => (importState = null)}>OK</Button>
+											</div>
 										{:else}
 											{@const { notes, archived, labels, duplicates, trashed, failed } = state.plan}
 											<p class="importSummary">
@@ -335,26 +315,7 @@
 										{/if}
 									</div>
 								{/if}
-							</div>
-							<input
-								bind:this={fileInputs[source.id]}
-								id="import-{source.id}"
-								type="file"
-								accept={source.accept}
-								hidden
-								onchange={(event) => {
-									const file = event.currentTarget.files?.[0];
-									event.currentTarget.value = '';
-									if (file) readImport(source, file);
-								}}
-							/>
-							<Button
-								class="sm"
-								disabled={isImporting}
-								onclick={() => fileInputs[source.id]?.click()}
-							>
-								Choose file
-							</Button>
+							</AnchoredDialog>
 						</div>
 					{/each}
 				</div>
@@ -369,14 +330,14 @@
 			</div>
 			<!-- A column of its own where there's room for more than one, otherwise at the bottom. Only
 			     when the server offers MCP, which it finds out itself. -->
-			<div class="column" hidden={!mcpAvailable}>
+			<div class="mcp" hidden={!mcpAvailable}>
 				<div class="preferencesList">
 					<h2>MCP</h2>
 					<McpSettings onAvailable={(available) => (mcpAvailable = available)} />
 				</div>
 			</div>
 		</div>
-		<footer bind:this={footerEl}>
+		<footer>
 			<a href={SOURCE_URL} target="_blank" rel="noopener noreferrer">Source code</a>
 			<span aria-hidden="true">·</span>
 			<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- a file the build writes, not a page -->
@@ -420,55 +381,58 @@
 			}
 		}
 
-		/* Not shrinking, like the save state. `arrange` leaves room for it below the columns. */
+		/* Not shrinking, like the save state. At the bottom of the screen, also when the settings
+		   don't reach that far, and at least the padding below them when they reach further. */
 		footer {
 			flex: none;
 			display: flex;
 			flex-wrap: wrap;
 			gap: var(--spacing-sm);
-			margin-top: var(--spacing-xxl);
+			margin-top: auto;
+			padding-top: var(--spacing-xxl);
 			color: var(--color-text-muted);
 			font-size: 0.875rem;
 		}
 
-		/* Columns of a fixed width, as many as fit; see `arrange`. With room for one, MCP is at the
-		   bottom. */
+		/* Columns of a fixed width, as many as fit, of which MCP takes the last, when there's room
+		   for more than one; otherwise it's at the bottom. */
 		.columns {
 			--column-width: 60ch;
 			--column-gap: calc(var(--spacing-xxl) * 2);
-			position: relative;
-			display: flex;
-			flex-wrap: wrap;
-			align-items: flex-start;
+			display: grid;
+			grid-template-columns: repeat(auto-fill, min(var(--column-width), 100%));
+			align-items: start;
 			gap: var(--spacing-xxl) var(--column-gap);
-		}
 
-		/* Measures the column width in pixels. */
-		.probe {
-			position: absolute;
-			visibility: hidden;
-			width: var(--column-width);
-			height: 0;
-		}
+			> .main {
+				grid-column: 1 / -1;
+			}
 
-		.column {
-			width: min(var(--column-width), 100%);
+			&.withMcp > .main {
+				grid-column: 1 / -2;
+			}
 
-			&[hidden] {
-				display: none;
+			> .mcp {
+				grid-column: -2 / -1;
+
+				&[hidden] {
+					display: none;
+				}
 			}
 		}
 
-		/* The sections go down a column, and on in the next where `arrange` gave it a height. */
+		/* The sections go down the columns there's room for, as evenly as they can, without being
+		   split. As they don't change size, they stay where they are until the window changes. */
 		.main {
-			display: flex;
-			flex-direction: column;
-			flex-wrap: wrap;
-			align-content: flex-start;
-			gap: var(--spacing-xxl) var(--column-gap);
+			columns: var(--column-width);
+			column-gap: var(--column-gap);
 
 			> .preferencesList {
-				width: min(var(--column-width), 100%);
+				break-inside: avoid;
+
+				&:not(:last-child) {
+					margin-bottom: var(--spacing-xxl);
+				}
 			}
 		}
 

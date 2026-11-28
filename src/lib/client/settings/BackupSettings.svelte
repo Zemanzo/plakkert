@@ -1,5 +1,7 @@
 <script lang="ts">
+	import AnchoredDialog from '../components/AnchoredDialog.svelte';
 	import Button from '../components/Button.svelte';
+	import { toasts } from '../components/ToastStore.svelte';
 	import { fileDrop } from '../components/FileDrop';
 	import { describeRestore } from '#lib/backup.js';
 	import { OfflineError } from '../Api';
@@ -13,28 +15,32 @@
 
 	// Backups: everything of the user's on the server, as it's stored there, still encrypted. To
 	// keep somewhere else, and restore here, or on another server into a new account (on the
-	// register page). Making and restoring them needs the server.
+	// register page). Making and restoring them needs the server. How restoring goes is shown in a
+	// dialog, and a failed download in a toast, so the settings don't change size (see
+	// Settings.svelte).
+
+	const id = $props.id();
+	const anchor = `--restore-${id}`;
 
 	let busy = $state<'download' | 'restore' | null>(null);
+	/** How restoring goes, in the dialog. */
 	let status = $state<{ error: boolean; message: string } | null>(null);
+	let open = $state(false);
 	let fileInput = $state<HTMLInputElement>();
 
 	async function download() {
 		busy = 'download';
-		status = null;
 		try {
 			// So changes made on this device are in it too.
 			await syncEngine.syncNow();
 			await downloadBackup();
 		} catch (error) {
 			console.warn('Could not download a backup', error);
-			status = {
-				error: true,
-				message:
-					error instanceof OfflineError
-						? 'A backup needs a connection to the server.'
-						: 'The backup couldn’t be made.'
-			};
+			toasts.show(
+				error instanceof OfflineError
+					? 'A backup needs a connection to the server.'
+					: 'The backup couldn’t be made.'
+			);
 		} finally {
 			busy = null;
 		}
@@ -43,6 +49,7 @@
 	async function restore(file: File) {
 		busy = 'restore';
 		status = { error: false, message: 'Reading the backup…' };
+		open = true;
 		try {
 			const zip = new Uint8Array(await file.arrayBuffer());
 			readBackupManifest(zip);
@@ -100,14 +107,26 @@
 		}}
 	/>
 	<div class="actions">
-		<Button class="sm" disabled={busy !== null} onclick={() => fileInput?.click()}>
+		<Button
+			class="sm"
+			style="anchor-name: {anchor}"
+			disabled={busy !== null}
+			onclick={() => fileInput?.click()}
+		>
 			{busy === 'restore' ? 'Restoring…' : 'Choose a backup'}
 		</Button>
 	</div>
 
-	{#if status}
-		<p class="status" class:error={status.error} aria-live="polite">{status.message}</p>
-	{/if}
+	<AnchoredDialog {anchor} bind:open title="Restoring a backup" dismissible={busy !== 'restore'}>
+		{#if status}
+			<p class="status" class:error={status.error} aria-live="polite">{status.message}</p>
+		{/if}
+		<div class="actions">
+			<Button type="button" class="sm" disabled={busy === 'restore'} onclick={() => (open = false)}>
+				OK
+			</Button>
+		</div>
+	</AnchoredDialog>
 </div>
 
 <style>
@@ -124,14 +143,10 @@
 			font-weight: 500;
 		}
 
-		p {
+		> div > p {
 			font-size: 0.8rem;
 			color: var(--color-text-muted);
 			line-height: 1.2;
-		}
-
-		.status {
-			color: var(--color-text-primary);
 		}
 
 		.error {

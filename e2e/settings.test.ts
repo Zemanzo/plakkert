@@ -168,20 +168,21 @@ test('the save button shows up without moving the settings', async ({ app }) => 
 	}
 });
 
-test('the settings go on in another column, rather than scroll, where there’s room', async ({
+test('the settings are spread over the columns there’s room for, with MCP in one of its own', async ({
 	app
 }) => {
 	const { page } = await app.register(uniqueName('columns'));
 	const section = (name: string) =>
 		page.locator('.preferencesList', { has: page.getByRole('heading', { name, exact: true }) });
 	const left = async (name: string) => Math.round((await section(name).boundingBox())!.x);
+	const top = async (name: string) => (await section(name).boundingBox())!.y;
 	const shot = async (name: string) => {
 		if (process.env.SHOT_DIR) {
 			await page.screenshot({ path: `${process.env.SHOT_DIR}/settings-${name}.png` });
 		}
 	};
 
-	await test.step('wide and low: as many columns as needed, and MCP in one of its own', async () => {
+	await test.step('wide: as many columns as fit, and MCP in one of its own', async () => {
 		await page.setViewportSize({ width: 1920, height: 1000 });
 		await page.goto(url('/settings'));
 		await expect(section('MCP')).toBeVisible();
@@ -192,27 +193,93 @@ test('the settings go on in another column, rather than scroll, where there’s 
 			await left('Import'),
 			await left('Backup')
 		]);
-		expect(columns.size).toBeGreaterThan(1);
+		expect(columns.size).toBe(2);
 		expect(await left('MCP')).toBeGreaterThan(Math.max(...columns));
 		const scroller = page.locator('main section');
 		expect(
 			await scroller.evaluate((el) => el.scrollHeight <= el.clientHeight),
 			'the page doesn’t scroll'
 		).toBe(true);
+		// The links to the source code and licenses are at the bottom, not right below the settings.
+		const screen = (await scroller.boundingBox())!;
+		const footer = (await page.locator('main footer').boundingBox())!;
+		expect(footer.y + footer.height).toBeCloseTo(screen.y + screen.height, 0);
 	});
 
-	await test.step('wide and tall: one column, as everything fits in it', async () => {
-		await page.setViewportSize({ width: 1920, height: 4000 });
-		await expect.poll(() => left('Backup')).toBe(await left('Preferences'));
-		expect(await left('MCP')).toBeGreaterThan(await left('Preferences'));
+	await test.step('wider: another column', async () => {
+		await page.setViewportSize({ width: 2560, height: 1000 });
+		await expect
+			.poll(async () => new Set([await left('Preferences'), await left('Backup')]).size)
+			.toBe(2);
+		expect(await left('MCP')).toBeGreaterThan(await left('Backup'));
 	});
 
 	await test.step('narrow: one column, with MCP at the bottom', async () => {
 		await page.setViewportSize({ width: 600, height: 900 });
 		await expect.poll(() => left('MCP')).toBe(await left('Preferences'));
 		await shot('narrow');
-		const top = async (name: string) => (await section(name).boundingBox())!.y;
+		expect(await left('Backup')).toBe(await left('Preferences'));
 		expect(await top('MCP')).toBeGreaterThan(await top('Backup'));
+	});
+});
+
+test('using the settings doesn’t change their size, so nothing moves to another column', async ({
+	app
+}) => {
+	const { page } = await app.register(uniqueName('still'));
+	const sections = page.locator('.main > .preferencesList');
+	/** Where every section is, and how big. */
+	const boxes = () =>
+		sections.evaluateAll((elements) =>
+			elements.map((element) => {
+				const { x, y, width, height } = element.getBoundingClientRect();
+				return [x, y, width, height].map(Math.round);
+			})
+		);
+	const dialog = page.getByRole('dialog');
+	/** Opens a dialog with a button in the settings, checks it's right next to it, and closes it. */
+	async function checkDialog(buttonName: string) {
+		const button = page.getByRole('button', { name: buttonName, exact: true });
+		await button.click();
+		await expect(dialog).toBeVisible();
+		const opener = (await button.boundingBox())!;
+		const box = (await dialog.boundingBox())!;
+		const gap = Math.min(
+			Math.abs(box.y - (opener.y + opener.height)),
+			Math.abs(opener.y - (box.y + box.height))
+		);
+		expect(gap, `${buttonName}: right below or above its button`).toBeLessThan(16);
+		expect(box.x + box.width, `${buttonName}: lined up with its button`).toBeCloseTo(
+			opener.x + opener.width,
+			-1
+		);
+		expect(await boxes(), `${buttonName}: nothing else changed`).toEqual(before);
+		await page.keyboard.press('Escape');
+		await expect(dialog).toHaveCount(0);
+	}
+
+	await page.setViewportSize({ width: 1920, height: 1000 });
+	await page.goto(url('/settings'));
+	// What the sections load by themselves.
+	await expect(page.getByText(/with the recovery key you made on/)).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Set up', exact: true })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'MCP', exact: true })).toBeVisible();
+	const before = await boxes();
+
+	await test.step('exporting with or without a password', async () => {
+		await page.getByLabel('Without a password').check();
+		await expect(page.getByText('Anyone who gets hold of the file')).toBeVisible();
+		await expect(page.getByLabel('Password', { exact: true })).toBeDisabled();
+		expect(await boxes()).toEqual(before);
+		await page.getByLabel('With a password').check();
+		await page.getByLabel('Password', { exact: true }).fill('short');
+		expect(await boxes()).toEqual(before);
+	});
+
+	await test.step('forms open in a dialog next to their button', async () => {
+		await checkDialog('Change');
+		await checkDialog('Replace');
+		await checkDialog('Set up');
 	});
 });
 
