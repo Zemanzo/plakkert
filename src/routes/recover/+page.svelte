@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { login } from '#lib/client/auth/Account.js';
+	import { login, TwoFactorRequiredError } from '#lib/client/auth/Account.js';
+	import TwoFactorStep from '#lib/client/auth/TwoFactorStep.svelte';
 	import { recoverAccount, WrongRecoveryKeyError } from '#lib/client/auth/Recovery.js';
 	import RecoveryKeyShown from '#lib/client/auth/RecoveryKeyShown.svelte';
 	import { getLastUsername } from '#lib/client/auth/Session.js';
@@ -19,6 +20,10 @@
 	let errorMessage = $state<string | null>(null);
 	/** Once the password is set: the new recovery key, to show before logging in. */
 	let newRecoveryKey = $state<string | null>(null);
+	/** Set when logging in with the new password needs a code from the authenticator app. */
+	let needsCode = $state(false);
+
+	const openNotes = () => goto(resolve('/(notes)'), { replace: true });
 
 	function messageFor(error: unknown) {
 		if (error instanceof WrongRecoveryKeyError) return error.message;
@@ -56,8 +61,12 @@
 		errorMessage = null;
 		try {
 			await login(username, password);
-			await goto(resolve('/(notes)'), { replace: true });
+			await openNotes();
 		} catch (error) {
+			if (error instanceof TwoFactorRequiredError) {
+				needsCode = true;
+				return;
+			}
 			console.error('Login failed', error);
 			// The password was set, so the login page is the way on from here.
 			errorMessage = `Your new password is set, but you couldn’t be logged in: ${messageFor(error)}`;
@@ -67,7 +76,15 @@
 	}
 </script>
 
-{#if newRecoveryKey}
+{#if needsCode}
+	<!-- The password was set; two-factor authentication still guards logging in. -->
+	<TwoFactorStep
+		{username}
+		{password}
+		onloggedin={openNotes}
+		onrestart={() => goto(resolve('/login'), { replace: true })}
+	/>
+{:else if newRecoveryKey}
 	<div class="newKey">
 		<h2>Your new password is set</h2>
 		<p>

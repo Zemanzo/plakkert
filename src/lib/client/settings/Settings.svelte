@@ -16,6 +16,7 @@
 	import McpSettings from './McpSettings.svelte';
 	import PasswordSettings from './PasswordSettings.svelte';
 	import RecoveryKeySettings from './RecoveryKeySettings.svelte';
+	import TwoFactorSettings from './TwoFactorSettings.svelte';
 	import { defaultPreferences, preferencesOf, type Preferences } from './Preferences';
 
 	// The AGPL asks that people using a changed version of the app can get its source: point this at
@@ -241,6 +242,7 @@
 					</div>
 					<PasswordSettings username={localUser.data.username} />
 					<RecoveryKeySettings username={localUser.data.username} />
+					<TwoFactorSettings username={localUser.data.username} />
 				</div>
 				<div class="preferencesList">
 					<h2>Note history</h2>

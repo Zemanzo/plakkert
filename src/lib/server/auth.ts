@@ -1,6 +1,6 @@
 import { betterAuth } from 'better-auth/minimal';
 import { APIError, createAuthMiddleware } from 'better-auth/api';
-import { username } from 'better-auth/plugins';
+import { twoFactor, username } from 'better-auth/plugins';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { sveltekitCookies } from 'better-auth/svelte-kit';
 import { ORIGIN, BETTER_AUTH_SECRET, REGISTRATION, INVITE_CODE } from '$app/env/private';
@@ -8,6 +8,7 @@ import { getRequestEvent } from '$app/server';
 import { db } from '#lib/server/db/index.js';
 import { INVITE_CODE_HEADER } from '#lib/registration.js';
 import { checkSignUp, resolveRegistrationMode } from '#lib/server/registration.js';
+import { generateBackupCodes } from '#lib/server/backupCodes.js';
 
 export const registrationMode = resolveRegistrationMode(REGISTRATION, INVITE_CODE);
 
@@ -74,6 +75,15 @@ export const auth = betterAuth({
 	},
 	plugins: [
 		username(),
+		// Optional two-factor authentication with an authenticator app, and backup codes for when
+		// the user loses it. It guards logging in, and so the encrypted private key and notes on the
+		// server; the private key itself is still unlocked with the password. Codes are checked
+		// with a limit per sign-in and per account, and the secrets are stored encrypted with
+		// BETTER_AUTH_SECRET.
+		twoFactor({
+			issuer: 'Plakkert',
+			backupCodeOptions: { customBackupCodesGenerate: () => generateBackupCodes() }
+		}),
 		sveltekitCookies(getRequestEvent) // make sure this is the last plugin in the array
 	]
 });

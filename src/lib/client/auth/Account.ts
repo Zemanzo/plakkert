@@ -20,6 +20,9 @@ import {
 	signInUsername,
 	signOut,
 	signUpEmail,
+	TwoFactorRequiredError,
+	verifyBackupCode,
+	verifyTotp,
 	type ServerUser
 } from './AuthApi';
 import {
@@ -32,6 +35,21 @@ import {
 
 /** Thrown when changing the password, if the current password that was entered is wrong. */
 export class WrongPasswordError extends Error {}
+
+/**
+ * Thrown when logging in with a code from the authenticator app, or a backup code, that's wrong.
+ * With `restart`, it can't be tried again: log in from the start, with the password.
+ */
+export class WrongCodeError extends Error {
+	constructor(
+		message: string,
+		readonly restart = false
+	) {
+		super(message);
+	}
+}
+
+export { TwoFactorRequiredError };
 
 /** The server normalizes usernames to lowercase, so we do the same locally. */
 export function normalizeUsername(username: string) {
@@ -107,6 +125,7 @@ async function signIn(username: string, password: string, authKey: string, local
 		await signInUsername(username, authKey);
 		return;
 	} catch (error) {
+		if (error instanceof TwoFactorRequiredError) throw error;
 		// Once this device has seen the account migrated, never send the actual password again.
 		const isMigrated = localUser && kdfIterationsOf(localUser) >= KDF_ITERATIONS;
 		if (isMigrated || !(error instanceof ApiError && error.status === 401)) {
@@ -158,6 +177,9 @@ async function upgradePrivateKeyEncryption(
 /**
  * Logs in with the server and unlocks the private key. Falls back to unlocking
  * the locally stored account when the server can't be reached.
+ *
+ * @throws {TwoFactorRequiredError} When the account needs a code from the authenticator app too:
+ *   log in with {@link loginWithCode} then, within 10 minutes.
  */
 export async function login(rawUsername: string, password: string) {
 	const username = normalizeUsername(rawUsername);
@@ -172,7 +194,50 @@ export async function login(rawUsername: string, password: string) {
 		}
 		throw error;
 	}
+	return unlockFromServer(password, authKey);
+}
 
+/**
+ * Finishes logging in to an account with two-factor authentication, after {@link login} asked
+ * for a code: one from the authenticator app, or a backup code.
+ */
+export async function loginWithCode(
+	rawUsername: string,
+	password: string,
+	code: string,
+	kind: 'totp' | 'backup'
+) {
+	const username = normalizeUsername(rawUsername);
+	try {
+		if (kind === 'totp') await verifyTotp(code.replace(/\s/g, ''));
+		else await verifyBackupCode(code.trim().toLowerCase());
+	} catch (error) {
+		if (error instanceof ApiError) {
+			if (error.code === 'INVALID_CODE' || error.code === 'INVALID_BACKUP_CODE') {
+				throw new WrongCodeError(
+					kind === 'totp' ? 'That code isn’t right.' : 'That backup code isn’t right.'
+				);
+			}
+			if (
+				error.code === 'INVALID_TWO_FACTOR_COOKIE' ||
+				error.code === 'TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE'
+			) {
+				throw new WrongCodeError('That took too long, or too many tries. Log in again.', true);
+			}
+			if (error.status === 429) {
+				throw new WrongCodeError(
+					'Too many wrong codes. Wait a few minutes, then log in again.',
+					true
+				);
+			}
+		}
+		throw error;
+	}
+	return unlockFromServer(password, await deriveAuthKey(password, username));
+}
+
+/** Once signed in: decrypts the server's copy of the private key, and unlocks this device. */
+async function unlockFromServer(password: string, authKey: string) {
 	let user = await storeServerUser(await fetchServerUser());
 	const privateKey = await decryptPrivateKey(
 		user.privateKey,
