@@ -77,6 +77,20 @@ server starts:
 The server enforces this on the sign-up endpoint itself, and rate limits sign-up attempts. Changing
 the invite code stops old invites from working; existing accounts are not affected.
 
+## Two-factor authentication
+
+Users can turn on two-factor authentication themselves. Someone who lost both their authenticator
+app and their backup codes can't log in anymore; you can turn it off for them in the database
+(with `sqlite3` on the database file, e.g. in the `plakkert-data` volume), then let them log in with
+their password and set it up again:
+
+```sql
+UPDATE user SET two_factor_enabled = 0 WHERE username = 'their username';
+DELETE FROM two_factor WHERE user_id = (SELECT id FROM user WHERE username = 'their username');
+```
+
+Make sure it's really them: this is all that stands between their password and their notes.
+
 ## MCP
 
 With `MCP=on`, make sure `/.well-known/` reaches the app through the reverse proxy, as MCP clients

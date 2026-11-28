@@ -85,6 +85,13 @@
       "when": 1795898037209,
       "tag": "0011_recovery_keys",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1795899981789,
+      "tag": "0012_two_factor",
+      "breakpoints": true
     }
   ]
 }

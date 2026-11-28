@@ -20,6 +20,13 @@
   new password, with a new recovery key that replaces the old one. Every session ends. As with a
   password change, the key pair stays, so notes and shares do too. Without the password and the
   recovery key, the notes are lost: nobody else can decrypt them.
+- Two-factor authentication, when a user turns it on, guards logging in rather than the encryption:
+  without a code from their authenticator app (or a backup code), knowing the password isn't
+  enough to get a session, and with it the encrypted private key and the notes from the server.
+  The server keeps the app's secret and the backup codes encrypted with `BETTER_AUTH_SECRET`, and
+  limits wrong codes per login and per account. A device that has been used before can still be
+  unlocked offline with the password alone, as it has the encrypted private key already, and
+  setting a new password with the recovery key still needs the code to log in afterward.
 - Backups are the database's rows as they are, so the server can't read them either. They do hold
   the private key, encrypted with the password, as the server does. Restoring only takes a backup
   with the account's own public key, as everything in it is encrypted for that key. A new account

@@ -3,7 +3,8 @@
 	import { resolve } from '$app/paths';
 	import EyeIcon from '@iconify-svelte/lucide/eye';
 	import EyeOffIcon from '@iconify-svelte/lucide/eye-off';
-	import { login } from '#lib/client/auth/Account.js';
+	import { login, TwoFactorRequiredError } from '#lib/client/auth/Account.js';
+	import TwoFactorStep from '#lib/client/auth/TwoFactorStep.svelte';
 	import { afterLogin, getLastUsername } from '#lib/client/auth/Session.js';
 	import { page } from '$app/state';
 	import Button from '#lib/client/components/Button.svelte';
@@ -15,6 +16,8 @@
 	let loading = $state(false);
 	let errorMessage = $state<string | null>(null);
 	let showPassword = $state(false);
+	/** Set when the password was right, and the account wants a code from the authenticator app. */
+	let needsCode = $state(false);
 
 	/** Accounts from before there were recovery keys don't have one; remind them now and then. */
 	async function remindOfRecoveryKey() {
@@ -29,18 +32,26 @@
 		});
 	}
 
+	async function openApp() {
+		void remindOfRecoveryKey();
+		// Back to an MCP client's sign-in, if that's where the user came from.
+		const next = afterLogin(page.url.searchParams.get('next'));
+		// eslint-disable-next-line svelte/no-navigation-without-resolve -- checked by afterLogin
+		await goto(next ?? resolve('/(notes)'), { replace: true });
+	}
+
 	async function onsubmit(event: SubmitEvent) {
 		event.preventDefault();
 		loading = true;
 		errorMessage = null;
 		try {
 			await login(username, password);
-			void remindOfRecoveryKey();
-			// Back to an MCP client's sign-in, if that's where the user came from.
-			const next = afterLogin(page.url.searchParams.get('next'));
-			// eslint-disable-next-line svelte/no-navigation-without-resolve -- checked by afterLogin
-			await goto(next ?? resolve('/(notes)'), { replace: true });
+			await openApp();
 		} catch (error) {
+			if (error instanceof TwoFactorRequiredError) {
+				needsCode = true;
+				return;
+			}
 			console.error('Login failed', error);
 			errorMessage = error instanceof Error ? error.message : 'Unexpected error';
 		} finally {
@@ -49,47 +60,60 @@
 	}
 </script>
 
-<form {onsubmit}>
-	<label for="username"> Username </label>
-	<input
-		id="username"
-		name="username"
-		autocomplete="username"
-		bind:value={username}
-		disabled={loading}
-		required
-	/>
-	<div></div>
-	<label for="password"> Password </label>
-	<input
-		id="password"
-		type={showPassword ? 'text' : 'password'}
-		name="password"
-		autocomplete="current-password"
-		bind:value={password}
-		disabled={loading}
-		required
-	/>
-	<button
-		type="button"
-		class="password-toggle"
-		onclick={(e) => {
-			e.preventDefault();
-			showPassword = !showPassword;
+{#if needsCode}
+	<TwoFactorStep
+		{username}
+		{password}
+		onloggedin={openApp}
+		onrestart={(message) => {
+			needsCode = false;
+			password = '';
+			errorMessage = message ?? null;
 		}}
-	>
-		{#if showPassword}
-			<EyeIcon width="32px" />
-		{:else}
-			<EyeOffIcon width="32px" />
-		{/if}
-	</button>
-	<Button type="submit" disabled={loading} class="submitButton">Login</Button>
-</form>
-{#if !loading && errorMessage}
-	<p>{errorMessage}</p>
+	/>
+{:else}
+	<form {onsubmit}>
+		<label for="username"> Username </label>
+		<input
+			id="username"
+			name="username"
+			autocomplete="username"
+			bind:value={username}
+			disabled={loading}
+			required
+		/>
+		<div></div>
+		<label for="password"> Password </label>
+		<input
+			id="password"
+			type={showPassword ? 'text' : 'password'}
+			name="password"
+			autocomplete="current-password"
+			bind:value={password}
+			disabled={loading}
+			required
+		/>
+		<button
+			type="button"
+			class="password-toggle"
+			onclick={(e) => {
+				e.preventDefault();
+				showPassword = !showPassword;
+			}}
+		>
+			{#if showPassword}
+				<EyeIcon width="32px" />
+			{:else}
+				<EyeOffIcon width="32px" />
+			{/if}
+		</button>
+		<Button type="submit" disabled={loading} class="submitButton">Login</Button>
+	</form>
+	{#if !loading && errorMessage}
+		<p>{errorMessage}</p>
+	{/if}
+	<p class="forgot"><a href={resolve('/recover')}>Forgot your password?</a></p>
 {/if}
-<p class="forgot"><a href={resolve('/recover')}>Forgot your password?</a></p>
 
 <style>
 	form {
