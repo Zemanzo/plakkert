@@ -1,13 +1,12 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import EyeIcon from '@iconify-svelte/lucide/eye';
-	import EyeOffIcon from '@iconify-svelte/lucide/eye-off';
 	import { login, TwoFactorRequiredError } from '#lib/client/auth/Account.js';
 	import TwoFactorStep from '#lib/client/auth/TwoFactorStep.svelte';
 	import { afterLogin, getLastUsername } from '#lib/client/auth/Session.js';
 	import { page } from '$app/state';
 	import Button from '#lib/client/components/Button.svelte';
+	import PasswordInput from '#lib/client/components/PasswordInput.svelte';
 	import { toasts } from '#lib/client/components/ToastStore.svelte.js';
 	import { fetchRecoveryKeyCreatedAt } from '#lib/client/auth/AuthApi.js';
 
@@ -15,7 +14,6 @@
 	let password = $state('');
 	let loading = $state(false);
 	let errorMessage = $state<string | null>(null);
-	let showPassword = $state(false);
 	/** Set when the password was right, and the account wants a code from the authenticator app. */
 	let needsCode = $state(false);
 
@@ -82,31 +80,15 @@
 			disabled={loading}
 			required
 		/>
-		<div></div>
 		<label for="password"> Password </label>
-		<input
+		<PasswordInput
 			id="password"
-			type={showPassword ? 'text' : 'password'}
 			name="password"
 			autocomplete="current-password"
 			bind:value={password}
 			disabled={loading}
 			required
 		/>
-		<button
-			type="button"
-			class="password-toggle"
-			onclick={(e) => {
-				e.preventDefault();
-				showPassword = !showPassword;
-			}}
-		>
-			{#if showPassword}
-				<EyeIcon width="32px" />
-			{:else}
-				<EyeOffIcon width="32px" />
-			{/if}
-		</button>
 		<Button type="submit" disabled={loading} class="submitButton">Login</Button>
 	</form>
 	{#if !loading && errorMessage}
@@ -119,7 +101,7 @@
 	form {
 		margin: 2em auto;
 		display: grid;
-		grid-template-columns: min-content 1fr min-content;
+		grid-template-columns: min-content 1fr;
 		grid-auto-rows: min-content;
 
 		gap: 0.5em;
@@ -154,16 +136,5 @@
 		a {
 			text-decoration: underline;
 		}
-	}
-
-	.password-toggle {
-		width: 32px;
-		height: 32px;
-		color: var(--text-color-primary);
-		cursor: pointer;
-	}
-
-	input[type='password'] ~ .password-toggle {
-		opacity: 0.5;
 	}
 </style>

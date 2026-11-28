@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import Button from '../components/Button.svelte';
+	import PasswordInput from '../components/PasswordInput.svelte';
 	import { confirmation } from '../components/Confirmation.svelte';
 	import { ApiError, OfflineError } from '../Api';
 	import { WrongPasswordError } from '../auth/Account';
@@ -18,6 +19,8 @@
 	// authenticator app, or a backup code. Changing it needs the password, and a connection.
 
 	let { username }: { username: string } = $props();
+	/** Ties the labels to their fields. */
+	const id = $props.id();
 
 	/** Null while that isn't known, e.g. offline. */
 	let enabled = $state<boolean | null>(null);
@@ -228,16 +231,16 @@
 		{:else if action}
 			<form onsubmit={onPasswordSubmit}>
 				<input type="text" autocomplete="username" value={username} hidden readonly />
-				<label>
-					Your password
-					<input
-						type="password"
+				<div class="field">
+					<label for="{id}-1">Your password</label>
+					<PasswordInput
+						id="{id}-1"
 						autocomplete="current-password"
 						bind:value={password}
 						disabled={busy}
 						required
 					/>
-				</label>
+				</div>
 				<div class="actions">
 					<Button type="submit" class="sm" disabled={busy}>
 						{busy ? 'Checking…' : passwordLabels[action]}
@@ -334,7 +337,8 @@
 			}
 		}
 
-		label {
+		label,
+		.field {
 			display: flex;
 			flex-direction: column;
 			gap: var(--spacing-xs);

@@ -8,6 +8,7 @@
 	import { getLastUsername } from '#lib/client/auth/Session.js';
 	import { ApiError, OfflineError } from '#lib/client/Api.js';
 	import Button from '#lib/client/components/Button.svelte';
+	import PasswordInput from '#lib/client/components/PasswordInput.svelte';
 
 	// For users who forgot their password: their recovery key unlocks their private key, which is
 	// then encrypted with a new password. They get a new recovery key, as the old one was typed in.
@@ -132,9 +133,8 @@
 			required
 		/>
 		<label for="password">New password</label>
-		<input
+		<PasswordInput
 			id="password"
-			type="password"
 			name="password"
 			autocomplete="new-password"
 			bind:value={password}
@@ -142,9 +142,8 @@
 			required
 		/>
 		<label for="repeatedPassword">Repeat it</label>
-		<input
+		<PasswordInput
 			id="repeatedPassword"
-			type="password"
 			name="repeatedPassword"
 			autocomplete="new-password"
 			bind:value={repeatedPassword}

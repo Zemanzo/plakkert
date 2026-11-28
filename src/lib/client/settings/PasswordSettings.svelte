@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Button from '../components/Button.svelte';
+	import PasswordInput from '../components/PasswordInput.svelte';
 	import { ApiError, OfflineError } from '../Api';
 	import { changeAccountPassword, WrongPasswordError } from '../auth/Account';
 
@@ -8,6 +9,8 @@
 	// the recovery key; see RecoveryKeySettings.
 
 	let { username }: { username: string } = $props();
+	/** Ties the labels to their fields. */
+	const id = $props.id();
 
 	let open = $state(false);
 	let currentPassword = $state('');
@@ -95,36 +98,36 @@
 			<form {onsubmit}>
 				<!-- For password managers, so they update the password of the right account. -->
 				<input type="text" autocomplete="username" value={username} hidden readonly />
-				<label>
-					Current password
-					<input
-						type="password"
+				<div class="field">
+					<label for="{id}-1">Current password</label>
+					<PasswordInput
+						id="{id}-1"
 						autocomplete="current-password"
 						bind:value={currentPassword}
 						disabled={busy}
 						required
 					/>
-				</label>
-				<label>
-					New password
-					<input
-						type="password"
+				</div>
+				<div class="field">
+					<label for="{id}-2">New password</label>
+					<PasswordInput
+						id="{id}-2"
 						autocomplete="new-password"
 						bind:value={newPassword}
 						disabled={busy}
 						required
 					/>
-				</label>
-				<label>
-					Repeat the new password
-					<input
-						type="password"
+				</div>
+				<div class="field">
+					<label for="{id}-3">Repeat the new password</label>
+					<PasswordInput
+						id="{id}-3"
 						autocomplete="new-password"
 						bind:value={repeatedPassword}
 						disabled={busy}
 						required
 					/>
-				</label>
+				</div>
 				<p>
 					You stay logged in here. Other devices are logged out, and need the new password to log in
 					again.
@@ -201,7 +204,7 @@
 			margin-bottom: var(--spacing-sm);
 		}
 
-		label {
+		.field {
 			display: flex;
 			flex-direction: column;
 			gap: var(--spacing-xs);
