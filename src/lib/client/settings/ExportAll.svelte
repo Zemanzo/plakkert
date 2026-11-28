@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Button from '../components/Button.svelte';
+	import PasswordInput from '../components/PasswordInput.svelte';
 	import { buildExportZip, collectNotesForExport, dateFileName } from '../export/ExportNotes';
 	import { downloadBlob } from '../serialization/TextAndMarkdown';
 	import type { RuntimeUser } from '#lib/types.js';
@@ -10,6 +11,8 @@
 		/** The user, with their keys, to decrypt the notes with. */
 		getUser: () => Pick<RuntimeUser, 'id' | 'publicKeyUint8' | 'decodedPrivateKey'>;
 	} = $props();
+	/** Ties the label to its field. */
+	const id = $props.id();
 
 	/** The zip's password can be guessed offline, as fast as a computer can try. */
 	const MIN_PASSWORD_LENGTH = 8;
@@ -84,10 +87,10 @@
 			every one that comes with your computer. Files are named after when the note was created, as a
 			zip’s file names aren’t encrypted.
 		</p>
-		<label class="password">
-			Password
-			<input type="password" autocomplete="new-password" bind:value={password} />
-		</label>
+		<div class="password">
+			<label for="{id}-password">Password</label>
+			<PasswordInput id="{id}-password" autocomplete="new-password" bind:value={password} />
+		</div>
 		{#if password && passwordProblem}
 			<p class="error">{passwordProblem}</p>
 		{/if}

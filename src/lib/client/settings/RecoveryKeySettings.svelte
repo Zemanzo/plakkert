@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import Button from '../components/Button.svelte';
+	import PasswordInput from '../components/PasswordInput.svelte';
 	import { ApiError, OfflineError } from '../Api';
 	import { WrongPasswordError } from '../auth/Account';
 	import { fetchRecoveryKeyCreatedAt } from '../auth/AuthApi';
@@ -11,6 +12,8 @@
 	// the password, and a connection, as the server keeps the private key encrypted with it.
 
 	let { username }: { username: string } = $props();
+	/** Ties the labels to their fields. */
+	const id = $props.id();
 
 	/** When the recovery key was made: null for none, undefined while that isn't known. */
 	let createdAt = $state<Date | null | undefined>(undefined);
@@ -102,16 +105,16 @@
 		{:else if open}
 			<form {onsubmit}>
 				<input type="text" autocomplete="username" value={username} hidden readonly />
-				<label>
-					Your password
-					<input
-						type="password"
+				<div class="field">
+					<label for="{id}-1">Your password</label>
+					<PasswordInput
+						id="{id}-1"
 						autocomplete="current-password"
 						bind:value={password}
 						disabled={busy}
 						required
 					/>
-				</label>
+				</div>
 				{#if createdAt}
 					<p>Your current recovery key stops working once the new one is made.</p>
 				{/if}
@@ -187,7 +190,7 @@
 			gap: var(--spacing-md);
 		}
 
-		label {
+		.field {
 			display: flex;
 			flex-direction: column;
 			gap: var(--spacing-xs);
