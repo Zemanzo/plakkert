@@ -15,6 +15,7 @@
 	import HistorySettings from './HistorySettings.svelte';
 	import McpSettings from './McpSettings.svelte';
 	import PasswordSettings from './PasswordSettings.svelte';
+	import RecoveryKeySettings from './RecoveryKeySettings.svelte';
 	import { defaultPreferences, preferencesOf, type Preferences } from './Preferences';
 
 	// The AGPL asks that people using a changed version of the app can get its source: point this at
@@ -122,7 +123,9 @@
 		const fit = columnsThatFit(mainEl.parentElement!.clientWidth, columnWidth, columnGap);
 		const columns = mcpAvailable && fit > 1 ? fit - 1 : fit;
 
-		const heights = [...mainEl.children].map((section) => (section as HTMLElement).offsetHeight);
+		// Unrounded, unlike offsetHeight: with rounded heights, a column could be a fraction of a pixel
+		// too low for its sections, and the last one would go on in a column there's no room for.
+		const heights = [...mainEl.children].map((section) => section.getBoundingClientRect().height);
 		const top =
 			mainEl.getBoundingClientRect().top -
 			sectionEl.getBoundingClientRect().top +
@@ -141,7 +144,7 @@
 			return;
 		}
 		const used = columnsNeeded(heights, gap, height);
-		layout = { height, width: used * columnWidth + (used - 1) * columnGap };
+		layout = { height: Math.ceil(height), width: used * columnWidth + (used - 1) * columnGap };
 	}
 
 	$effect(() => {
@@ -237,6 +240,7 @@
 						/>
 					</div>
 					<PasswordSettings username={localUser.data.username} />
+					<RecoveryKeySettings username={localUser.data.username} />
 				</div>
 				<div class="preferencesList">
 					<h2>Note history</h2>

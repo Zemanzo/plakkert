@@ -110,6 +110,23 @@ export const noteVersions = sqliteTable(
 	(table) => [primaryKey({ columns: [table.noteId, table.updatedAt] })]
 );
 
+/**
+ * A user's recovery key, to set a new password with when they forget theirs. See
+ * `src/lib/server/recovery.ts`. The recovery key itself is never sent here, only what's derived
+ * from it.
+ */
+export const recoveryKeys = sqliteTable('recovery_keys', {
+	userId: text('user_id')
+		.primaryKey()
+		.references(() => user.id, { onDelete: 'cascade' }),
+	/** SHA-256 of the auth key derived from the recovery key, which proves the user has it. */
+	authKeyHash: text('auth_key_hash').notNull(),
+	/** The user's private key, encrypted by their browser with the recovery key, as base64. */
+	privateKey: text('private_key').notNull(),
+	nonce: text('nonce').notNull(),
+	createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull()
+});
+
 // MCP: AI assistants and other MCP clients reading a user's notes, with their permission. See
 // `src/lib/server/mcp/`. Clients sign in with OAuth, with this server as authorization server.
 

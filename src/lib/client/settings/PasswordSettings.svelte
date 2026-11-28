@@ -4,7 +4,8 @@
 	import { changeAccountPassword, WrongPasswordError } from '../auth/Account';
 
 	// Changing the password needs the current one: it's what the private key is encrypted with.
-	// There's no way to reset a forgotten password, as nobody else can decrypt the private key.
+	// Nobody else can decrypt the private key, so a forgotten password can only be replaced with
+	// the recovery key; see RecoveryKeySettings.
 
 	let { username }: { username: string } = $props();
 
@@ -67,8 +68,8 @@
 			<div>
 				<h3>Password</h3>
 				<p>
-					Your password unlocks your notes, so it can’t be reset if you forget it: not even the
-					server can read your notes without it.
+					Your password unlocks your notes: not even the server can read them without it. If you
+					forget it, only your recovery key can get you back in.
 				</p>
 			</div>
 			{#if !open}

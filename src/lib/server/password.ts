@@ -24,21 +24,34 @@ export interface PasswordChange {
 	kdfIterations: number;
 }
 
-const isAuthKey = (value: unknown): value is string =>
+/** The private key encrypted with a new password, and how. */
+export type PasswordKeys = Pick<PasswordChange, 'privateKey' | 'salt' | 'nonce' | 'kdfIterations'>;
+
+export const isAuthKey = (value: unknown): value is string =>
 	typeof value === 'string' && value.length > 0 && value.length <= MAX_AUTH_KEY_LENGTH;
 
-const isKeyField = (value: unknown): value is string =>
+export const isKeyField = (value: unknown): value is string =>
 	typeof value === 'string' && value.length <= MAX_KEY_FIELD_LENGTH && BASE64.test(value);
+
+export const isObject = (body: unknown): body is Record<string, unknown> =>
+	typeof body === 'object' && body !== null;
 
 /** Checks a request body, returning the change, or what's wrong with it. */
 export function parsePasswordChange(body: unknown): PasswordChange | { problem: string } {
-	if (typeof body !== 'object' || body === null) return { problem: 'Expected an object' };
-	const { currentAuthKey, newAuthKey, privateKey, salt, nonce, kdfIterations } = body as Record<
-		string,
-		unknown
-	>;
+	if (!isObject(body)) return { problem: 'Expected an object' };
+	const { currentAuthKey, newAuthKey } = body;
 	if (!isAuthKey(currentAuthKey)) return { problem: 'currentAuthKey is required' };
 	if (!isAuthKey(newAuthKey)) return { problem: 'newAuthKey is required' };
+	const keys = parsePasswordKeys(body);
+	if ('problem' in keys) return keys;
+	return { currentAuthKey, newAuthKey, ...keys };
+}
+
+/** Checks the private key encrypted with a new password, returning it, or what's wrong with it. */
+export function parsePasswordKeys(
+	body: Record<string, unknown>
+): PasswordKeys | { problem: string } {
+	const { privateKey, salt, nonce, kdfIterations } = body;
 	if (!isKeyField(privateKey)) return { problem: 'privateKey must be base64' };
 	if (!isKeyField(salt)) return { problem: 'salt must be base64' };
 	if (!isKeyField(nonce)) return { problem: 'nonce must be base64' };
@@ -50,11 +63,47 @@ export function parsePasswordChange(body: unknown): PasswordChange | { problem: 
 	) {
 		return { problem: `kdfIterations must be a whole number from ${MIN_KDF_ITERATIONS}` };
 	}
-	return { currentAuthKey, newAuthKey, privateKey, salt, nonce, kdfIterations };
+	return { privateKey, salt, nonce, kdfIterations };
 }
 
-export type PasswordChangeResult =
-	{ status: 200 } | { status: 400 | 403 | 409; body: { message: string; code: string } };
+/** Why a request was refused, as the response's status and body. */
+export type Refusal = { status: 400 | 403 | 409; body: { message: string; code: string } };
+
+export type PasswordChangeResult = { status: 200 } | Refusal;
+
+/** The user's server password: the hash of their auth key. */
+export function findCredential(userId: string) {
+	const credential = db
+		.select({ id: account.id, password: account.password })
+		.from(account)
+		.where(and(eq(account.userId, userId), eq(account.providerId, 'credential')))
+		.get();
+	return credential?.password ? { id: credential.id, password: credential.password } : null;
+}
+
+/**
+ * Checks that `authKey` is the user's current server password, which only someone who knows the
+ * password has, unlike a session.
+ *
+ * @returns Their credential, or why the request is refused.
+ */
+export async function checkAuthKey(
+	userId: string,
+	authKey: string
+): Promise<{ credential: { id: string; password: string } } | Refusal> {
+	const credential = findCredential(userId);
+	if (!credential) {
+		return { status: 400, body: { message: 'This account has no password', code: 'NO_PASSWORD' } };
+	}
+	const { password } = await auth.$context;
+	if (!(await password.verify({ hash: credential.password, password: authKey }))) {
+		return {
+			status: 403,
+			body: { message: 'The current password is wrong', code: 'INVALID_PASSWORD' }
+		};
+	}
+	return { credential };
+}
 
 /**
  * Changes the user's password, if `currentAuthKey` is right: the server password becomes the new
@@ -70,26 +119,11 @@ export async function changePassword(
 	currentSessionId: string,
 	change: PasswordChange
 ): Promise<PasswordChangeResult> {
-	const credential = db
-		.select({ id: account.id, password: account.password })
-		.from(account)
-		.where(and(eq(account.userId, userId), eq(account.providerId, 'credential')))
-		.get();
-	if (!credential?.password) {
-		return { status: 400, body: { message: 'This account has no password', code: 'NO_PASSWORD' } };
-	}
+	const checked = await checkAuthKey(userId, change.currentAuthKey);
+	if (!('credential' in checked)) return checked;
+	const { credential } = checked;
 
 	const { password } = await auth.$context;
-	const isCurrent = await password.verify({
-		hash: credential.password,
-		password: change.currentAuthKey
-	});
-	if (!isCurrent) {
-		return {
-			status: 403,
-			body: { message: 'The current password is wrong', code: 'INVALID_PASSWORD' }
-		};
-	}
 	const isNewPassword = change.newAuthKey !== change.currentAuthKey;
 	const newHash = isNewPassword ? await password.hash(change.newAuthKey) : credential.password;
 
@@ -98,7 +132,7 @@ export async function changePassword(
 		const updated = tx
 			.update(account)
 			.set({ password: newHash })
-			.where(and(eq(account.id, credential.id), eq(account.password, credential.password!)))
+			.where(and(eq(account.id, credential.id), eq(account.password, credential.password)))
 			.run();
 		if (updated.changes !== 1) return false;
 

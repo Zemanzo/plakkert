@@ -14,7 +14,7 @@
 
 	let { children } = $props();
 
-	const PUBLIC_ROUTES: (string | null)[] = ['/login', '/register'];
+	const PUBLIC_ROUTES: (string | null)[] = ['/login', '/register', '/recover'];
 
 	$effect(() => {
 		// Pages are a static shell, so access is decided here: only a user that has unlocked their

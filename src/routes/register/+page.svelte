@@ -5,6 +5,9 @@
 	import { page } from '$app/state';
 	import { register, registerFromBackup } from '#lib/client/auth/Account.js';
 	import { fetchRegistrationMode } from '#lib/client/auth/AuthApi.js';
+	import { createRecoveryKey } from '#lib/client/auth/Recovery.js';
+	import RecoveryKeyShown from '#lib/client/auth/RecoveryKeyShown.svelte';
+	import { toasts } from '#lib/client/components/ToastStore.svelte.js';
 	import { ApiError, OfflineError } from '#lib/client/Api.js';
 	import {
 		readBackupManifest,
@@ -28,6 +31,22 @@
 	/** Set when the account was made, but its backup couldn't be restored. */
 	let restoreFailed = $state(false);
 	let backupInput = $state<HTMLInputElement>();
+	/** Made along with the account, to show once it's done. */
+	let recoveryKey = $state<string | null>(null);
+	/** Set once the account is made, and the recovery key is shown before going on. */
+	let isDone = $state(false);
+
+	/** The account is there already, so this doesn't stop it: the settings can make one later. */
+	async function makeRecoveryKey() {
+		try {
+			recoveryKey = await createRecoveryKey(password);
+		} catch (error) {
+			console.warn('Could not make a recovery key', error);
+			toasts.show('Your recovery key couldn’t be made. Make one in the settings.');
+		}
+	}
+
+	const openNotes = () => goto(resolve('/(notes)'), { replace: true });
 
 	async function chooseBackup(file: File) {
 		errorMessage = null;
@@ -64,6 +83,7 @@
 		try {
 			if (backup) {
 				await registerFromBackup(username, password, code, backup.manifest);
+				await makeRecoveryKey();
 				try {
 					await restoreBackup(backup.zip, (sent, total) => {
 						progress = `Restoring the backup… ${Math.floor((sent / total) * 100)}%`;
@@ -76,8 +96,10 @@
 				}
 			} else {
 				await register(username, password, code);
+				await makeRecoveryKey();
 			}
-			await goto(resolve('/(notes)'), { replace: true });
+			if (recoveryKey) isDone = true;
+			else await openNotes();
 		} catch (error) {
 			console.error('Registration failed', error);
 			if (error instanceof OfflineError) {
@@ -107,6 +129,27 @@
 		Your account was made, but its backup couldn’t be restored: {errorMessage} You can try again in the
 		<a href={resolve('/settings')}>settings</a>.
 	</p>
+	{#if recoveryKey}
+		<div class="recoveryKey">
+			<h2>Your recovery key</h2>
+			<RecoveryKeyShown
+				{recoveryKey}
+				{username}
+				ondone={() => goto(resolve('/settings'), { replace: true })}
+			/>
+		</div>
+	{/if}
+{:else if isDone && recoveryKey}
+	<div class="recoveryKey">
+		<h2>Your account is ready</h2>
+		<p>Here’s your recovery key, for when you forget your password.</p>
+		<RecoveryKeyShown
+			{recoveryKey}
+			{username}
+			doneLabel="I’ve saved it, continue"
+			ondone={openNotes}
+		/>
+	</div>
 {:else}
 	<form {onsubmit}>
 		<label for="username"> Username </label>
@@ -206,6 +249,25 @@
 	label {
 		text-align: right;
 		white-space: nowrap;
+	}
+
+	.recoveryKey {
+		display: flex;
+		flex-direction: column;
+		gap: var(--spacing-md);
+		margin: 2em auto;
+		max-width: 40rem;
+		padding: 0 var(--spacing-lg);
+
+		h2 {
+			font-family: var(--font-family-display);
+			font-size: 1.5rem;
+		}
+
+		p {
+			font-size: 1rem;
+			text-align: left;
+		}
 	}
 
 	.fromBackup {
