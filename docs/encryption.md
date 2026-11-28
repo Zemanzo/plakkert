@@ -9,6 +9,17 @@
   key, and replaces the auth key and the encrypted private key together, so they can't get out of
   step and lock the user out. That's the only way to change them: Better Auth's update-user is
   turned off, so a stolen session alone can't replace a user's keys or username.
+- A forgotten password can only be replaced with the recovery key, which the user is shown when
+  they make their account, or later in the settings. It's 160 random bits, never sent to the
+  server. The browser derives two keys from it with HKDF: one encrypts a second copy of the private
+  key, and the other is an auth key, of which the server keeps a SHA-256 hash. Being random and
+  long, it can't be guessed from that hash, unlike a password. Making a recovery key needs the
+  current password's auth key, so a stolen session can't add one of its own. To set a new
+  password, the browser proves it has the recovery key with its auth key, gets the encrypted copy,
+  decrypts it, checks it belongs to the public key, and sends the private key encrypted with the
+  new password, with a new recovery key that replaces the old one. Every session ends. As with a
+  password change, the key pair stays, so notes and shares do too. Without the password and the
+  recovery key, the notes are lost: nobody else can decrypt them.
 - Backups are the database's rows as they are, so the server can't read them either. They do hold
   the private key, encrypted with the password, as the server does. Restoring only takes a backup
   with the account's own public key, as everything in it is encrypted for that key. A new account

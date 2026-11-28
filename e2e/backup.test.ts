@@ -7,6 +7,7 @@ import {
 	newNote,
 	note,
 	PASSWORD,
+	saveRecoveryKey,
 	syncNow,
 	test,
 	uniqueName,
@@ -114,7 +115,7 @@ test('a new account can be made from a backup', async ({ app }) => {
 	await test.step('then it has the backup’s notes', async () => {
 		await page.fill('#password', PASSWORD);
 		await page.getByRole('button', { name: 'Register and restore' }).click();
-		await page.waitForURL(url('/'));
+		await saveRecoveryKey(page);
 		await expect(note(page, 'Written in the old account')).toBeVisible();
 	});
 

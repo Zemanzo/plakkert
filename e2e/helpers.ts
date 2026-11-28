@@ -37,6 +37,11 @@ export interface Device {
 	page: Page;
 }
 
+/** A device that made a new account, with the recovery key it was shown. */
+export interface RegisteredDevice extends Device {
+	recoveryKey: string;
+}
+
 /**
  * Opens browser contexts, which act as separate devices, and collects errors
  * from their pages. A test fails if any page logged an unexpected error.
@@ -64,12 +69,11 @@ class Devices {
 		return { context, page };
 	}
 
-	async register(username: string, options?: BrowserContextOptions) {
+	async register(username: string, options?: BrowserContextOptions): Promise<RegisteredDevice> {
 		const device = await this.open(username, options);
 		await device.page.goto(url('/register'));
 		await signUp(device.page, username);
-		await device.page.waitForURL(url('/'));
-		return device;
+		return { ...device, recoveryKey: await saveRecoveryKey(device.page) };
 	}
 
 	/**
@@ -105,6 +109,21 @@ export async function signUp(page: Page, username: string, inviteCode = INVITE_C
 	await page.fill('#password', PASSWORD);
 	await page.fill('#inviteCode', inviteCode);
 	await page.click('button[type=submit]');
+}
+
+/** The recovery key that's shown, after signing up or in the settings. */
+export const shownRecoveryKey = (page: Page) => page.locator('output[aria-label="Recovery key"]');
+
+/**
+ * Reads the recovery key that's shown once an account is made, and goes on to the notes.
+ *
+ * @returns The recovery key.
+ */
+export async function saveRecoveryKey(page: Page) {
+	const recoveryKey = await shownRecoveryKey(page).textContent();
+	await page.getByRole('button', { name: 'I’ve saved it, continue' }).click();
+	await page.waitForURL(url('/'));
+	return recoveryKey!;
 }
 
 /** Fills in and submits the login form. */

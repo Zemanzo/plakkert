@@ -182,7 +182,7 @@ test('the settings go on in another column, rather than scroll, where there’s 
 	};
 
 	await test.step('wide and low: as many columns as needed, and MCP in one of its own', async () => {
-		await page.setViewportSize({ width: 1920, height: 900 });
+		await page.setViewportSize({ width: 1920, height: 1000 });
 		await page.goto(url('/settings'));
 		await expect(section('MCP')).toBeVisible();
 		await shot('wide');

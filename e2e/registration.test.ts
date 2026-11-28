@@ -1,4 +1,4 @@
-import { expect, INVITE_CODE, signUp, test, uniqueName, url } from './helpers';
+import { expect, INVITE_CODE, saveRecoveryKey, signUp, test, uniqueName, url } from './helpers';
 
 // The test server only lets people with the invite code register.
 
@@ -36,7 +36,7 @@ test('registering needs the invite code', async ({ app }) => {
 
 	await test.step('the right invite code works', async () => {
 		await signUp(page, uniqueName('invited'));
-		await page.waitForURL(url('/'));
+		await saveRecoveryKey(page);
 	});
 });
 
@@ -48,5 +48,5 @@ test('an invite link fills in the code', async ({ app }) => {
 	await page.fill('#username', uniqueName('linked'));
 	await page.fill('#password', 'correct horse battery staple');
 	await page.click('button[type=submit]');
-	await page.waitForURL(url('/'));
+	await saveRecoveryKey(page);
 });

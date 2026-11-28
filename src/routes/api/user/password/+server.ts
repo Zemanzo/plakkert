@@ -8,8 +8,9 @@ const allowed = rateLimiter(10, 60 * 60 * 1000);
 
 /**
  * Changes the user's password, along with the private key encrypted with it. See
- * `changePassword`. Forgotten passwords can't be reset: without the old password, the private
- * key can't be decrypted, and so neither can the notes.
+ * `changePassword`. Without the old password, the private key can't be decrypted, and so neither
+ * can the notes: forgotten passwords can only be replaced with the recovery key, at
+ * `/api/recovery/reset`.
  */
 export const POST: RequestHandler = async ({ locals, request }) => {
 	if (!locals.user || !locals.session) throw error(401, 'Unauthorized');

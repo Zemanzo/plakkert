@@ -88,6 +88,52 @@ export async function changePasswordAndKey(body: {
 	});
 }
 
+/** A recovery key as the server keeps it: its auth key, and the private key encrypted with it. */
+export interface SealedRecoveryKey {
+	recoveryAuthKey: string;
+	privateKey: string;
+	nonce: string;
+}
+
+const postJson = (path: string, body: unknown, method = 'POST') =>
+	request(path, {
+		method,
+		headers: { 'content-type': 'application/json' },
+		body: JSON.stringify(body)
+	});
+
+/** When the user set up their recovery key, or null if they have none. */
+export async function fetchRecoveryKeyCreatedAt() {
+	const response = await request('/api/user/recovery');
+	const { createdAt } = (await response.json()) as { createdAt: number | null };
+	return createdAt === null ? null : new Date(createdAt);
+}
+
+/** Sets up a recovery key, or replaces the one there was. Needs the current password's auth key. */
+export async function putRecoveryKey(body: SealedRecoveryKey & { currentAuthKey: string }) {
+	await postJson('/api/user/recovery', body, 'PUT');
+}
+
+/** The private key as encrypted with the recovery key, if `recoveryAuthKey` is the right one. */
+export async function fetchRecovery(username: string, recoveryAuthKey: string) {
+	const response = await postJson('/api/recovery', { username, recoveryAuthKey });
+	return (await response.json()) as { publicKey: string; privateKey: string; nonce: string };
+}
+
+/** Sets a new password with the recovery key, and replaces the recovery key with a new one. */
+export async function resetWithRecoveryKey(body: {
+	username: string;
+	recoveryAuthKey: string;
+	newAuthKey: string;
+	privateKey: string;
+	salt: string;
+	nonce: string;
+	kdfIterations: number;
+	newRecoveryKey: SealedRecoveryKey;
+}) {
+	await postJson('/api/recovery/reset', body);
+}
+
 export function signOut() {
 	return postAuth('sign-out', {});
 }

@@ -7,6 +7,8 @@
 	import { afterLogin, getLastUsername } from '#lib/client/auth/Session.js';
 	import { page } from '$app/state';
 	import Button from '#lib/client/components/Button.svelte';
+	import { toasts } from '#lib/client/components/ToastStore.svelte.js';
+	import { fetchRecoveryKeyCreatedAt } from '#lib/client/auth/AuthApi.js';
 
 	let username = $state(getLastUsername());
 	let password = $state('');
@@ -14,12 +16,26 @@
 	let errorMessage = $state<string | null>(null);
 	let showPassword = $state(false);
 
+	/** Accounts from before there were recovery keys don't have one; remind them now and then. */
+	async function remindOfRecoveryKey() {
+		try {
+			if ((await fetchRecoveryKeyCreatedAt()) !== null) return;
+		} catch {
+			return; // Offline: there's no making one now anyway.
+		}
+		toasts.show('You have no recovery key yet, to get back in if you forget your password.', {
+			label: 'Make one',
+			run: () => goto(resolve('/settings'))
+		});
+	}
+
 	async function onsubmit(event: SubmitEvent) {
 		event.preventDefault();
 		loading = true;
 		errorMessage = null;
 		try {
 			await login(username, password);
+			void remindOfRecoveryKey();
 			// Back to an MCP client's sign-in, if that's where the user came from.
 			const next = afterLogin(page.url.searchParams.get('next'));
 			// eslint-disable-next-line svelte/no-navigation-without-resolve -- checked by afterLogin
@@ -73,6 +89,7 @@
 {#if !loading && errorMessage}
 	<p>{errorMessage}</p>
 {/if}
+<p class="forgot"><a href={resolve('/recover')}>Forgot your password?</a></p>
 
 <style>
 	form {
@@ -104,6 +121,15 @@
 		font-size: 1.3rem;
 		color: var(--color-red);
 		text-align: center;
+	}
+
+	.forgot {
+		font-size: 1rem;
+		color: var(--color-text-muted);
+
+		a {
+			text-decoration: underline;
+		}
 	}
 
 	.password-toggle {
