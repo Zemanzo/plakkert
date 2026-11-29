@@ -194,6 +194,29 @@
 				accent-color: oklch(43.9% 0 0);
 			}
 
+			/* Bigger on touch screens, to be easy to tap. The label grows into the space around it,
+			   so lines are as far apart as with a mouse; the text moves over just enough to stay clear
+			   of the box. */
+			@media (pointer: coarse) {
+				> label {
+					width: 1.75rem;
+					height: 1.75rem;
+					margin: calc(0.15em - 0.25rem) -0.125rem -0.25rem;
+				}
+
+				/* Without the browser's lopsided default margin, the box is centered in the label. */
+				> label input[type='checkbox'] {
+					margin: 0;
+					width: 1.5rem;
+					height: 1.5rem;
+
+					&::before {
+						top: -2px;
+						left: 4px;
+					}
+				}
+			}
+
 			> div {
 				flex: 1;
 			}
