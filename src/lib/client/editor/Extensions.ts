@@ -2,6 +2,7 @@ import StarterKit from '@tiptap/starter-kit';
 import { Placeholder } from '@tiptap/extensions';
 import { TaskItem, TaskList } from '@tiptap/extension-list';
 import { TaskItemDragHandle } from './TaskItemDragHandle';
+import { JoinTaskLists } from './JoinTaskLists';
 
 // What notes can contain. Notes are stored as the editor's HTML, and previews, exports and the MCP
 // server all read them through this schema, so changing it changes existing notes: see
@@ -26,5 +27,6 @@ export const extensions = [
 		nested: true,
 		a11y: { checkboxLabel: () => 'Checklist item' }
 	}),
-	TaskItemDragHandle
+	TaskItemDragHandle,
+	JoinTaskLists
 ];

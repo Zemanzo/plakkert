@@ -1,5 +1,6 @@
 import type { BrowserContext, Page } from '@playwright/test';
 import {
+	closeNote,
 	DAY_MS,
 	expect,
 	logIn,
@@ -136,6 +137,41 @@ test('on a narrow screen, notes can be shown two side by side', async ({ app }) 
 				return box && [box.x, box.y, box.width, box.height].map(Math.round);
 			})
 			.toEqual([0, 0, 390, 760]);
+	});
+});
+
+test('checked items can move to the bottom of their checklist', async ({ app }) => {
+	const { page } = await app.register(uniqueName('checked'));
+	await newNote(page, 'Groceries\n[ ] Milk\nBread\nEggs');
+	const items = openedNote(page).locator('ul[data-type="taskList"] > li');
+	const check = (text: string) => items.filter({ hasText: text }).locator('input').click();
+
+	await test.step('by default, they stay where they are', async () => {
+		await openNote(page, 'Groceries');
+		await check('Milk');
+		await expect(items).toHaveText([/Milk/, /Bread/, /Eggs/]);
+		await check('Milk');
+		await closeNote(page);
+	});
+
+	await test.step('with the setting, they move down, and back up when unchecked', async () => {
+		await changeSetting(page, 'Move checked items down', true);
+		await page.goto(url('/'));
+		await openNote(page, 'Groceries');
+		await check('Milk');
+		await expect(items).toHaveText([/Bread/, /Eggs/, /Milk/]);
+		await check('Bread');
+		await expect(items).toHaveText([/Eggs/, /Milk/, /Bread/]);
+		await check('Bread');
+		await expect(items).toHaveText([/Eggs/, /Bread/, /Milk/]);
+		await closeNote(page);
+	});
+
+	await test.step('and the note is saved that way', async () => {
+		await page.reload();
+		await openNote(page, 'Groceries');
+		await expect(items).toHaveText([/Eggs/, /Bread/, /Milk/]);
+		await expect(items.filter({ hasText: 'Milk' }).locator('input')).toBeChecked();
 	});
 });
 
