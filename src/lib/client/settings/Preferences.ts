@@ -5,6 +5,8 @@ export interface Preferences {
 	twoColumnsOnNarrowScreens: boolean;
 	/** Hides the tags of hidden notes too, while they're closed, as tags can tell what they're about. */
 	hideTagsOfHiddenNotes: boolean;
+	/** Moves checklist items to the bottom of their list when they're checked. */
+	moveCheckedItemsDown: boolean;
 	/** Stays logged in after closing the app, rather than only while it's open. See `Session.ts`. */
 	stayLoggedIn: boolean;
 }
@@ -13,6 +15,7 @@ export const defaultPreferences = {
 	theme: 'system',
 	twoColumnsOnNarrowScreens: false,
 	hideTagsOfHiddenNotes: false,
+	moveCheckedItemsDown: false,
 	stayLoggedIn: false
 } as const satisfies Preferences;
 

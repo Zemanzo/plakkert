@@ -76,7 +76,7 @@
 	const isHidden = $derived(hidden(entry.tags));
 	const hiddenMessage = $derived(entry.hiddenMessage);
 	const showsHidden = $derived(isHidden && !isFocused);
-	const hideTags = preferencesOf(user).hideTagsOfHiddenNotes;
+	const { hideTagsOfHiddenNotes: hideTags, moveCheckedItemsDown } = preferencesOf(user);
 	const shownTags = $derived(showsHidden && hideTags ? [] : tagNames);
 	const allTags = $derived(store.tags.map((tag) => tag.name));
 	const keepsHistory = $derived(store.keepsHistory(note));
@@ -411,6 +411,7 @@
 					readonly={!canEdit}
 					focused
 					{autofocus}
+					{moveCheckedItemsDown}
 					initialContent={editorContent}
 					onUpdateData={(htmlContent) => save({ ...currentData, content: htmlContent })}
 				/>
