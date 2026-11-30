@@ -159,7 +159,7 @@ jobs:
 
       # The build stages run on this runner for both platforms; only the last stage, which has no
       # RUN, is arm64 (see the Dockerfile). So no emulation is needed.
-      - uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@v7
         with:
           context: .
           platforms: linux/amd64,linux/arm64
