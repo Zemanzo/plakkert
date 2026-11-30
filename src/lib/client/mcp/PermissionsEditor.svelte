@@ -319,10 +319,12 @@
 		cursor: not-allowed;
 	}
 
+	/* Its list is as wide as it is, so that never sticks out, e.g. off a narrow screen. Without
+	   enough room for a list next to the dropdown, it goes below it. */
 	.tagPicker {
 		position: relative;
 		flex: 1;
-		min-width: 10rem;
+		min-width: min(16rem, 100%);
 
 		summary {
 			cursor: pointer;
@@ -360,7 +362,7 @@
 		display: flex;
 		flex-direction: column;
 		gap: var(--spacing-xs);
-		width: min(16rem, 80vw);
+		width: 100%;
 		padding: var(--spacing-sm);
 		border-radius: var(--radius-md);
 		background: var(--color-background-header);
@@ -391,7 +393,14 @@
 			}
 		}
 
+		/* Names that don't fit wrap, also without spaces, so the list doesn't scroll sideways. */
+		label > span:not(.unused) {
+			min-width: 0;
+			overflow-wrap: anywhere;
+		}
+
 		.unused {
+			flex: none;
 			margin-left: auto;
 			font-size: 0.75rem;
 			color: var(--color-text-muted);

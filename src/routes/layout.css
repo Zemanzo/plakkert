@@ -1,5 +1,20 @@
 @import 'tailwindcss';
 
+/* Versions of something that take the room of the biggest, whichever is shown, so switching
+   between them doesn't change the size of what's around them, e.g. a setting's description when
+   it's on or off. Only the one without `inactive` is seen, and read out. */
+.alternatives {
+	display: grid;
+
+	> * {
+		grid-area: 1 / 1;
+	}
+
+	> .inactive {
+		visibility: hidden;
+	}
+}
+
 /* The editor, and note previews, which look the same (see RichTextComposer.svelte and
    NotePreview.svelte). The editor section scrolls; the content inside it is the ProseMirror. */
 .editor {

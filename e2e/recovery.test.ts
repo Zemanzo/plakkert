@@ -5,6 +5,7 @@ import {
 	newNote,
 	note,
 	PASSWORD,
+	settingsRow,
 	shownRecoveryKey,
 	syncStatus,
 	test,
@@ -98,8 +99,9 @@ test('a new recovery key from the settings needs the password, and replaces the 
 	const username = uniqueName('replace');
 	const { page, recoveryKey: oldKey } = await app.register(username);
 	await page.goto(url('/settings'));
-	await expect(page.getByText(/set a new one with the recovery key you made on/)).toBeVisible();
-	await page.getByRole('button', { name: 'Replace', exact: true }).click();
+	const row = settingsRow(page, 'Recovery key');
+	await expect(row.getByText(/^Created on/)).toBeVisible();
+	await row.getByRole('button', { name: 'Manage', exact: true }).click();
 
 	await page.getByLabel('Your password').fill('not my password');
 	await page.getByRole('button', { name: 'Make a recovery key' }).click();

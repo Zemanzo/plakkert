@@ -109,8 +109,8 @@ names aren't encrypted. The notes are decrypted and zipped in the browser.
 ## Backups
 
 In the settings: a zip with everything of a user's on the server, exactly as it's stored there, so
-still encrypted: their notes, also deleted ones, with their history, their tags, settings, and who
-they shared notes with, but not notes others shared with them.
+still encrypted: their notes (including those in the trash), with their history, their tags,
+settings, and who they shared notes with, but not notes others shared with them.
 
 Restoring one merges it: notes that are missing or were deleted come back, also on the user's
 other devices, and notes that are older than in the backup get its text, keeping what they had in

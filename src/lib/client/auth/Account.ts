@@ -13,6 +13,7 @@ import { generateUserKeys, publicKeyOf } from '../serialization/Serialize';
 import { defaultPreferences } from '../settings/Preferences';
 import { ApiError, OfflineError } from '../Api';
 import { syncEngine } from '../sync/Sync.svelte';
+import { localUser } from '../User.svelte';
 import {
 	changePassword,
 	changePasswordAndKey,
@@ -308,6 +309,14 @@ async function createAccount(
 	const publicKey = encodeKey(keys.publicKey);
 	// Accounts are identified by username, but Better Auth requires a unique email address.
 	const email = `${crypto.randomUUID()}@example.com`;
+
+	// Signing up also logs in to the new account, so log out of the current one first. A sync that's
+	// still running has to end before that, or it could go on as the new account.
+	if (getUnlockedSession()) {
+		await logout();
+		localUser.init(undefined);
+	}
+	await syncEngine.finished();
 
 	const response = await signUpEmail(
 		{

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import Button from '../components/Button.svelte';
 	import PasswordInput from '../components/PasswordInput.svelte';
+	import { toasts } from '../components/ToastStore.svelte';
 	import { buildExportZip, collectNotesForExport, dateFileName } from '../export/ExportNotes';
 	import { downloadBlob } from '../serialization/TextAndMarkdown';
 	import type { RuntimeUser } from '#lib/types.js';
@@ -20,40 +21,31 @@
 	let usePassword = $state(true);
 	let password = $state('');
 	let busy = $state(false);
-	let status = $state<{ error: boolean; message: string } | null>(null);
 
-	const passwordProblem = $derived.by(() => {
-		if (!usePassword) return null;
-		if (password.length < MIN_PASSWORD_LENGTH) {
-			return `Use a password of at least ${MIN_PASSWORD_LENGTH} characters.`;
-		}
-		return null;
-	});
-	const canExport = $derived(!busy && !passwordProblem);
+	const passwordTooShort = $derived(usePassword && password.length < MIN_PASSWORD_LENGTH);
+	const canExport = $derived(!busy && !passwordTooShort);
 
 	const notesCount = (count: number) => (count === 1 ? '1 note' : `${count} notes`);
 
 	async function exportAll() {
 		busy = true;
-		status = null;
 		try {
 			const { notes, failed } = await collectNotesForExport(getUser());
 			if (notes.length === 0) {
-				status = { error: true, message: 'There are no notes to export.' };
+				toasts.show('There are no notes to export.');
 				return;
 			}
 			const zip = await buildExportZip(notes, usePassword ? password : undefined);
 			downloadBlob(zip, `Plakkert ${dateFileName(new Date())}.zip`);
-			status = {
-				error: failed > 0,
-				message:
-					`Exported ${notesCount(notes.length)}.` +
+			// In a toast rather than here, so the settings don't change size (see Settings.svelte).
+			toasts.show(
+				`Exported ${notesCount(notes.length)}.` +
 					(failed > 0 ? ` ${notesCount(failed)} couldn’t be decrypted, and were left out.` : '')
-			};
+			);
 			password = '';
 		} catch (error) {
 			console.error('Export failed', error);
-			status = { error: true, message: 'The notes couldn’t be exported.' };
+			toasts.show('The notes couldn’t be exported.');
 		} finally {
 			busy = false;
 		}
@@ -81,30 +73,36 @@
 		</label>
 	</fieldset>
 
-	{#if usePassword}
-		<p>
+	<!-- Both are laid out, so choosing one doesn't change the size of the settings (see
+	     Settings.svelte), and the password field stays, only turned off without a password. -->
+	<div class="alternatives">
+		<p class:inactive={!usePassword}>
 			The notes are encrypted with AES-256, which most archive apps can open, such as 7-Zip, but not
 			every one that comes with your computer. Files are named after when the note was created, as a
 			zip’s file names aren’t encrypted.
 		</p>
-		<div class="password">
-			<label for="{id}-password">Password</label>
-			<PasswordInput id="{id}-password" autocomplete="new-password" bind:value={password} />
-		</div>
-		{#if password && passwordProblem}
-			<p class="error">{passwordProblem}</p>
-		{/if}
-	{:else}
-		<p class="warning">Anyone who gets hold of the file can read all of your notes.</p>
-	{/if}
+		<p class="warning" class:inactive={usePassword}>
+			Anyone who gets hold of the file can read all of your notes.
+		</p>
+	</div>
+	<div class="password" class:off={!usePassword}>
+		<label for="{id}-password">Password</label>
+		<PasswordInput
+			id="{id}-password"
+			autocomplete="new-password"
+			bind:value={password}
+			disabled={!usePassword}
+			aria-describedby="{id}-hint"
+		/>
+		<p id="{id}-hint" class:error={passwordTooShort && password.length > 0}>
+			At least {MIN_PASSWORD_LENGTH} characters.
+		</p>
+	</div>
 
 	<div class="actions">
 		<Button class="sm" disabled={!canExport} onclick={exportAll}>
 			{busy ? 'Exporting…' : 'Export'}
 		</Button>
-		{#if status}
-			<p class:error={status.error} aria-live="polite">{status.message}</p>
-		{/if}
 	</div>
 </div>
 
@@ -157,21 +155,20 @@
 			gap: var(--spacing-xs);
 			max-width: 20rem;
 			font-size: 0.85rem;
+
+			&.off {
+				opacity: 0.5;
+			}
 		}
 
 		.actions {
 			display: flex;
 			align-items: center;
 			gap: var(--spacing-md);
-
-			p {
-				color: var(--color-text-primary);
-			}
 		}
 
 		.warning,
-		.error,
-		.actions p.error {
+		.error {
 			color: var(--color-red);
 		}
 	}
