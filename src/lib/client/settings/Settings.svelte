@@ -122,11 +122,11 @@
 			{/if}
 			<p class="loggedInAs">Logged in as {localUser.data.username}</p>
 		</div>
-		<!-- The sections go down as many columns as fit, MCP in one of its own, all in CSS. They
-		     don't change size once they're loaded: what would make them, e.g. a form, opens in a
-		     dialog, so they never move to another column while the user is working with them. -->
-		<div class="columns" class:withMcp={mcpAvailable}>
-			<div class="main">
+		<!-- The sections fill one column after the other, all in CSS. Once they're loaded, they don't
+		     change size, as that can move them to another column: what would make them, e.g. a form,
+		     opens in a dialog. Only MCP still does, e.g. when changing what an app may do. -->
+		<div class="columns">
+			<div class="sections">
 				<div class="preferencesList">
 					<h2>Preferences</h2>
 					<div class="preferenceItem">
@@ -322,11 +322,8 @@
 					<h2>Backup</h2>
 					<BackupSettings />
 				</div>
-			</div>
-			<!-- A column of its own where there's room for more than one, otherwise at the bottom. Only
-			     when the server offers MCP, which it finds out itself. -->
-			<div class="mcp" hidden={!mcpAvailable}>
-				<div class="preferencesList">
+				<!-- Only when the server offers MCP, which it finds out itself. -->
+				<div class="preferencesList" hidden={!mcpAvailable}>
 					<h2>MCP</h2>
 					<McpSettings onAvailable={(available) => (mcpAvailable = available)} />
 				</div>
@@ -352,6 +349,10 @@
 		position: relative;
 		/* So a scrollbar coming or going doesn't change how many columns fit. */
 		scrollbar-gutter: stable;
+		/* For the height of the columns, which is what these two leave of it. */
+		container-type: size;
+		--save-state-height: 2.75rem;
+		--footer-height: calc(var(--spacing-xxl) + 1.5rem);
 
 		/* As high as the button, so the page doesn't shift when it shows up. Not shrinking, as the
 		   section's other content may be taller than the section. */
@@ -361,7 +362,7 @@
 			align-items: center;
 			justify-content: space-between;
 			gap: var(--spacing-md);
-			height: 2.75rem;
+			height: var(--save-state-height);
 
 			p {
 				color: var(--color-text-muted);
@@ -385,50 +386,54 @@
 			flex: none;
 			display: flex;
 			flex-wrap: wrap;
+			align-content: end;
 			gap: var(--spacing-sm);
+			min-height: var(--footer-height);
 			margin-top: auto;
 			padding-top: var(--spacing-xxl);
 			color: var(--color-text-muted);
 			font-size: 0.875rem;
 		}
 
-		/* Columns of a fixed width, as many as fit, of which MCP takes the last, when there's room
-		   for more than one; otherwise it's at the bottom. */
+		/* Columns of a fixed width, as many as fit. */
 		.columns {
 			--column-width: 60ch;
 			--column-gap: calc(var(--spacing-xxl) * 2);
+			flex: none;
 			display: grid;
 			grid-template-columns: repeat(auto-fill, min(var(--column-width), 100%));
-			align-items: start;
-			gap: var(--spacing-xxl) var(--column-gap);
-
-			> .main {
-				grid-column: 1 / -1;
-			}
-
-			&.withMcp > .main {
-				grid-column: 1 / -2;
-			}
-
-			> .mcp {
-				grid-column: -2 / -1;
-
-				&[hidden] {
-					display: none;
-				}
-			}
+			column-gap: var(--column-gap);
 		}
 
-		/* The sections go down the columns there's room for, as evenly as they can, without being
-		   split. As they don't change size, they stay where they are until the window changes. */
-		.main {
+		/* The sections fill the height of a column before going on in the next, without being split.
+		   When they don't fit in the columns that way, these get higher, as evenly as they can, and
+		   the settings scroll. The grid makes this as wide as its columns together, so these are
+		   exactly as wide. */
+		.sections {
+			grid-column: 1 / -1;
 			columns: var(--column-width);
 			column-gap: var(--column-gap);
+
+			/* Columns are balanced, so by themselves they'd be as low as they can. They're never lower
+			   than what can't be split, though, so this makes them at least as high as the room there
+			   is, without taking any. (With column-fill: auto, they'd need a fixed height, and go off
+			   screen when that's too low. A height in percent doesn't work in Firefox.) */
+			&::before {
+				content: '';
+				float: left;
+				width: 0;
+				height: calc(100cqh - var(--save-state-height) - var(--footer-height));
+				break-inside: avoid;
+			}
 
 			> .preferencesList {
 				break-inside: avoid;
 
-				&:not(:last-child) {
+				&[hidden] {
+					display: none;
+				}
+
+				&:not(:last-child, :has(+ [hidden])) {
 					margin-bottom: var(--spacing-xxl);
 				}
 			}
