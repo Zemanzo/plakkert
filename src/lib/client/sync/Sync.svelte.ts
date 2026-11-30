@@ -672,6 +672,11 @@ class SyncEngine {
 		this.lastPulledAt = null;
 	}
 
+	/** Waits for a sync that's still running, as one isn't interrupted by {@link stop}. */
+	async finished() {
+		await this.#running;
+	}
+
 	/** Syncs shortly after a local change. */
 	requestSync() {
 		clearTimeout(this.#timeout);

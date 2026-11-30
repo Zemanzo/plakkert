@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
 	import AnchoredDialog from '../components/AnchoredDialog.svelte';
 	import Button from '../components/Button.svelte';
 	import { toasts } from '../components/ToastStore.svelte';
@@ -74,9 +75,9 @@
 	<div>
 		<h3>Make a backup</h3>
 		<p>
-			Everything of yours on the server, exactly as it’s stored there: your notes, also deleted
-			ones, their history, your tags and settings, and who you shared notes with. It’s still
-			encrypted, so only your password unlocks it. Notes others shared with you aren’t in it.
+			Everything of yours on the server, exactly as it’s stored there: your notes (including those
+			in the trash), their history, your tags and settings, and who you shared notes with. It’s
+			still encrypted, so only your password unlocks it. Notes others shared with you aren’t in it.
 		</p>
 	</div>
 	<div class="actions">
@@ -90,8 +91,11 @@
 		<p>
 			Brings back notes that are missing or were deleted since, and replaces notes that are older
 			here than in the backup; their text is kept in their history, if you keep it. Nothing is
-			deleted. To restore a backup of another account, create a new account from it, on the register
-			page.
+			deleted. To restore a backup of another account, create a new account from it on the <a
+				href={resolve('/register')}
+			>
+				register page
+			</a>.
 		</p>
 	</div>
 	<input
@@ -147,6 +151,11 @@
 			font-size: 0.8rem;
 			color: var(--color-text-muted);
 			line-height: 1.2;
+		}
+
+		a {
+			color: inherit;
+			text-decoration: underline;
 		}
 
 		.error {
