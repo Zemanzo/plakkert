@@ -6,6 +6,7 @@ import {
 	newNote,
 	openNote,
 	openedNote,
+	settingsRow,
 	test,
 	uniqueName,
 	url
@@ -238,8 +239,8 @@ test('using the settings doesn’t change their size, so nothing moves to anothe
 		);
 	const dialog = page.getByRole('dialog');
 	/** Opens a dialog with a button in the settings, checks it's right next to it, and closes it. */
-	async function checkDialog(buttonName: string) {
-		const button = page.getByRole('button', { name: buttonName, exact: true });
+	async function checkDialog(row: string, buttonName: string) {
+		const button = settingsRow(page, row).getByRole('button', { name: buttonName, exact: true });
 		await button.click();
 		await expect(dialog).toBeVisible();
 		const opener = (await button.boundingBox())!;
@@ -248,12 +249,12 @@ test('using the settings doesn’t change their size, so nothing moves to anothe
 			Math.abs(box.y - (opener.y + opener.height)),
 			Math.abs(opener.y - (box.y + box.height))
 		);
-		expect(gap, `${buttonName}: right below or above its button`).toBeLessThan(16);
-		expect(box.x + box.width, `${buttonName}: lined up with its button`).toBeCloseTo(
+		expect(gap, `${row}: right below or above its button`).toBeLessThan(16);
+		expect(box.x + box.width, `${row}: lined up with its button`).toBeCloseTo(
 			opener.x + opener.width,
 			-1
 		);
-		expect(await boxes(), `${buttonName}: nothing else changed`).toEqual(before);
+		expect(await boxes(), `${row}: nothing else changed`).toEqual(before);
 		await page.keyboard.press('Escape');
 		await expect(dialog).toHaveCount(0);
 	}
@@ -261,7 +262,7 @@ test('using the settings doesn’t change their size, so nothing moves to anothe
 	await page.setViewportSize({ width: 1920, height: 1000 });
 	await page.goto(url('/settings'));
 	// What the sections load by themselves.
-	await expect(page.getByText(/with the recovery key you made on/)).toBeVisible();
+	await expect(settingsRow(page, 'Recovery key').getByText(/^Created on/)).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Set up', exact: true })).toBeVisible();
 	await expect(page.getByRole('heading', { name: 'MCP', exact: true })).toBeVisible();
 	const before = await boxes();
@@ -277,9 +278,9 @@ test('using the settings doesn’t change their size, so nothing moves to anothe
 	});
 
 	await test.step('forms open in a dialog next to their button', async () => {
-		await checkDialog('Change');
-		await checkDialog('Replace');
-		await checkDialog('Set up');
+		await checkDialog('Password', 'Change');
+		await checkDialog('Recovery key', 'Manage');
+		await checkDialog('Two-factor authentication', 'Set up');
 	});
 });
 

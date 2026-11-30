@@ -6,6 +6,7 @@ import {
 	logIn,
 	newNote,
 	PASSWORD,
+	settingsRow,
 	syncStatus,
 	test,
 	uniqueName,
@@ -260,15 +261,15 @@ test('every password field can show what’s typed', async ({ app }) => {
 	await expect(page.locator('.passwordInput')).toHaveCount(1);
 	expect(await checkShowPassword(page)).toBe(1);
 	// Changing the password, the recovery key, and two-factor authentication, each in a dialog.
-	for (const [button, count] of [
-		['Change', 3],
-		['Replace', 1],
-		['Set up', 1]
+	for (const [row, button, count] of [
+		['Password', 'Change', 3],
+		['Recovery key', 'Manage', 1],
+		['Two-factor authentication', 'Set up', 1]
 	] as const) {
-		await page.getByRole('button', { name: button, exact: true }).click();
+		await settingsRow(page, row).getByRole('button', { name: button, exact: true }).click();
 		const dialog = page.getByRole('dialog');
 		await expect(dialog.locator('.passwordInput').first()).toBeVisible();
-		expect(await checkShowPassword(dialog), button).toBe(count);
+		expect(await checkShowPassword(dialog), row).toBe(count);
 		await dialog.getByRole('button', { name: 'Cancel' }).click();
 		await expect(dialog).toHaveCount(0);
 	}

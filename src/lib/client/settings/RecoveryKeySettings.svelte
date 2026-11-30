@@ -84,15 +84,9 @@
 		<h3>Recovery key</h3>
 		<div class="alternatives">
 			<p class:inactive={view !== 'made'}>
-				<!-- With today's date while there's none, to take the same room as once there is. -->
-				If you forget your password, set a new one with the recovery key you made on
-				{(createdAt ?? new Date()).toLocaleDateString()}. Lost it? Make a new one: the old one then
-				stops working.
+				Created on {(createdAt ?? new Date()).toLocaleDateString()}.
 			</p>
-			<p class:inactive={view !== 'none'}>
-				You don’t have a recovery key yet. Without one, forgetting your password means losing your
-				notes.
-			</p>
+			<p class:inactive={view !== 'none'}>You don’t have a recovery key yet.</p>
 			<p class:inactive={view !== 'loading'}>
 				If you forget your password, set a new one with your recovery key.
 			</p>
@@ -101,13 +95,13 @@
 			</p>
 		</div>
 	</div>
-	<div class="alternatives">
+	<div class="alternatives buttons">
 		<Button
 			class="sm {view === 'made' ? '' : 'inactive'}"
 			style="anchor-name: {view === 'made' ? anchor : 'none'}"
 			onclick={start}
 		>
-			Replace
+			Manage
 		</Button>
 		<Button
 			class="sm {view === 'none' ? '' : 'inactive'}"
@@ -199,5 +193,10 @@
 		h3 {
 			font-weight: 500;
 		}
+	}
+
+	/* Each button as wide as its own label, not stretched to the longest one. */
+	.buttons {
+		justify-items: end;
 	}
 </style>

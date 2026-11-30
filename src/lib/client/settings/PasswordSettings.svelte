@@ -73,10 +73,6 @@
 <div class="preferenceItem">
 	<div>
 		<h3>Password</h3>
-		<p>
-			Your password unlocks your notes: not even the server can read them without it. If you forget
-			it, only your recovery key can get you back in.
-		</p>
 	</div>
 	<Button class="sm" style="anchor-name: {anchor}" onclick={start}>Change</Button>
 
@@ -159,12 +155,6 @@
 		}
 		&:nth-child(2):last-child {
 			border-radius: var(--radius-md);
-		}
-
-		> div > p {
-			font-size: 0.8rem;
-			color: var(--color-text-muted);
-			line-height: 1.2;
 		}
 
 		h3 {

@@ -18,8 +18,7 @@
 
 	// Optional two-factor authentication: logging in on a new device then also needs a code from an
 	// authenticator app, or a backup code. Changing it needs the password, and a connection. That
-	// happens in a dialog, and the row takes the room of its longest description, so the settings
-	// don't change size (see Settings.svelte).
+	// happens in a dialog, so the settings don't change size for it (see Settings.svelte).
 
 	let { username }: { username: string } = $props();
 	/** Ties the labels to their fields, and the dialog to its button. */
@@ -162,20 +161,13 @@
 <div class="preferenceItem">
 	<div>
 		<h3>Two-factor authentication</h3>
-		<div class="alternatives">
-			<p class:inactive={view !== 'on'}>
-				On: logging in on another device also needs a code from your authenticator app.
-			</p>
-			<p class:inactive={view === 'on' || view === 'offline'}>
-				Logging in on another device then also needs a code from an authenticator app, so your
-				password alone isn’t enough.
-			</p>
-			<p class:inactive={view !== 'offline'} class="error">
-				This needs a connection to the server.
-			</p>
-		</div>
+		{#if view === 'on'}
+			<p>Enabled.</p>
+		{:else if view === 'offline'}
+			<p class="error">This needs a connection to the server.</p>
+		{/if}
 	</div>
-	<div class="alternatives">
+	<div class="alternatives buttons">
 		<Button
 			class="sm {view === 'off' ? '' : 'inactive'}"
 			style="anchor-name: {view === 'off' ? anchor : 'none'}"
@@ -334,7 +326,7 @@
 			border-radius: var(--radius-md);
 		}
 
-		> div > .alternatives > p {
+		> div > p {
 			font-size: 0.8rem;
 			color: var(--color-text-muted);
 			line-height: 1.2;
@@ -377,5 +369,10 @@
 		justify-content: center;
 		gap: var(--spacing-xs) var(--spacing-xl);
 		font-family: ui-monospace, monospace;
+	}
+
+	/* Each button as wide as its own label, not stretched to the longest one. */
+	.buttons {
+		justify-items: end;
 	}
 </style>

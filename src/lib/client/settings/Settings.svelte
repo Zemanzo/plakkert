@@ -154,10 +154,6 @@
 					<div class="preferenceItem">
 						<div>
 							<label for="pref-hideTags">Hide the tags of hidden notes</label>
-							<p>
-								Hidden notes still show their tags while they're closed. Turn this on to hide those
-								too, as tags can give away what a note is about.
-							</p>
 						</div>
 						<input
 							id="pref-hideTags"
@@ -173,8 +169,7 @@
 						<div>
 							<label for="security-stayLoggedIn">Stay logged in</label>
 							<p>
-								Stay logged in on this device after closing the app, until you haven't used it for {REMEMBERED_SESSION_DAYS}
-								days. Anyone who can use this device can then read your notes, without your password.
+								Remain logged in until {REMEMBERED_SESSION_DAYS} days of inactivity.
 							</p>
 						</div>
 						<input

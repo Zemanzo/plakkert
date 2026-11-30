@@ -221,6 +221,12 @@ export async function deleteForever(page: Page, text: string) {
 	await page.waitForURL(url('/'));
 }
 
+/** A row in the settings, by its heading, as several have a button with the same label. */
+export const settingsRow = (page: Page, heading: string) =>
+	page
+		.locator('.preferenceItem')
+		.filter({ has: page.getByRole('heading', { name: heading, exact: true }) });
+
 export const syncStatus = (page: Page) => page.locator('button.syncStatus');
 
 export async function waitSynced(page: Page) {
