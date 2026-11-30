@@ -215,6 +215,15 @@ test('the settings are spread over the columns there’s room for, with MCP in o
 		expect(await left('MCP')).toBeGreaterThan(await left('Backup'));
 	});
 
+	await test.step('when they don’t fit, only the settings scroll, not the page as well', async () => {
+		await page.setViewportSize({ width: 1500, height: 800 });
+		await expect.poll(() => left('Backup')).toBe(await left('Preferences'));
+		const scrolls = (selector: string) =>
+			page.locator(selector).evaluate((el) => el.scrollHeight > el.clientHeight);
+		expect(await scrolls('main section'), 'the settings scroll').toBe(true);
+		expect(await scrolls('html'), 'the page scrolls').toBe(false);
+	});
+
 	await test.step('narrow: one column, with MCP at the bottom', async () => {
 		await page.setViewportSize({ width: 600, height: 900 });
 		await expect.poll(() => left('MCP')).toBe(await left('Preferences'));

@@ -347,6 +347,9 @@
 		flex-direction: column;
 		flex: 1;
 		overflow: auto;
+		/* So what's positioned absolutely in it, e.g. text only for screen readers, scrolls along.
+		   Otherwise it makes the whole page higher, which then gets a scrollbar too. */
+		position: relative;
 		/* So a scrollbar coming or going doesn't change how many columns fit. */
 		scrollbar-gutter: stable;
 

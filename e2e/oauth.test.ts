@@ -1,4 +1,4 @@
-import { expect, PASSWORD, test, uniqueName, url } from './helpers';
+import { addTag, expect, newNote, PASSWORD, test, uniqueName, url } from './helpers';
 import {
 	authorize,
 	authorizeUrl,
@@ -137,6 +137,71 @@ test('codes only work once, for their client, with their verifier', async ({ app
 		const [id, secret] = code.split('.');
 		const tampered = `${id}.${secret.slice(0, -2)}${secret.endsWith('AA') ? 'AB' : 'AA'}`;
 		expect((await exchange(tampered, verifier)).status()).toBe(400);
+	});
+});
+
+test('on a small screen, only the authorize page’s content scrolls, not the whole page', async ({
+	app,
+	request
+}) => {
+	const { page } = await app.register(uniqueName('oauth'));
+	// A long name moves the permissions, with their legend for screen readers, off the screen.
+	const clientId = await registerClient(request, { client_name: 'W'.repeat(100) });
+	await page.setViewportSize({ width: 320, height: 400 });
+	await page.goto(authorizeUrl(clientId, pkcePair().challenge));
+	await expect(page.getByRole('group', { name: 'Permissions' })).toBeVisible();
+	const scrolls = (selector: string) =>
+		page.locator(selector).evaluate((el) => el.scrollHeight > el.clientHeight);
+	expect(await scrolls('main'), 'the content scrolls').toBe(true);
+	expect(await scrolls('html'), 'the page scrolls').toBe(false);
+});
+
+test('the list of tags to choose from is as wide as its input, and never scrolls sideways', async ({
+	app,
+	request
+}) => {
+	const { page } = await app.register(uniqueName('oauth'));
+	await newNote(page, 'Tagged note');
+	await addTag(page, 'Tagged note', 'Work');
+	// As long as a tag can be, without spaces to wrap at.
+	await addTag(page, 'Tagged note', 'W'.repeat(50));
+	await connect(page, request);
+
+	/** Opens the list, and checks its size, and that neither it nor what's around it scrolls sideways. */
+	async function checkList(where: string, scroller: string) {
+		const picker = page.locator('details.tagPicker');
+		await picker.locator('summary').click();
+		const list = picker.locator('.tagList');
+		for (const width of [320, 360, 400, 480, 1000]) {
+			await page.setViewportSize({ width, height: 800 });
+			await expect(list.getByRole('checkbox', { name: 'Work' })).toBeVisible();
+			const label = `${where}, ${width} wide`;
+			const overflow = await page
+				.locator(scroller)
+				.evaluate((el) => el.scrollWidth - el.clientWidth);
+			expect.soft(overflow, `${label}: scrolls sideways`).toBe(0);
+			const listOverflow = await list
+				.locator('ul')
+				.evaluate((el) => el.scrollWidth - el.clientWidth);
+			expect.soft(listOverflow, `${label}: the list scrolls sideways`).toBe(0);
+			const input = (await picker.locator('summary').boundingBox())!;
+			const box = (await list.boundingBox())!;
+			expect.soft(box.x, `${label}: starts where the input does`).toBeCloseTo(input.x, 0);
+			expect.soft(box.width, `${label}: as wide as the input`).toBeCloseTo(input.width, 0);
+			expect.soft(box.x, `${label}: left edge`).toBeGreaterThanOrEqual(0);
+			expect.soft(box.x + box.width, `${label}: right edge`).toBeLessThanOrEqual(width);
+		}
+	}
+
+	await test.step('on the authorize page', async () => {
+		await page.goto(authorizeUrl(await registerClient(request), pkcePair().challenge));
+		await checkList('authorize page', 'main');
+	});
+
+	await test.step('in the settings', async () => {
+		await page.goto(url('/settings'));
+		await page.getByRole('button', { name: 'Permissions', exact: true }).click();
+		await checkList('settings', 'main section');
 	});
 });
 
