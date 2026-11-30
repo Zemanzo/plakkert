@@ -2,6 +2,7 @@
 	import { Editor } from '@tiptap/core';
 	import { untrack } from 'svelte';
 	import { extensions } from './Extensions';
+	import { MoveCheckedItems } from './MoveCheckedItems';
 
 	let editor = $state.raw<Editor>();
 	let root = $state<HTMLDivElement>();
@@ -10,6 +11,7 @@
 		readonly = false,
 		focused = $bindable(false),
 		autofocus = true,
+		moveCheckedItemsDown = false,
 		initialContent = `<h1></h1>
 	<p></p>`,
 		onUpdateData
@@ -17,6 +19,8 @@
 		initialContent: string;
 		/** Whether to focus the editor once it can be edited, if `focused` is set. */
 		autofocus?: boolean;
+		/** Moves checklist items to the bottom of their list when they're checked. */
+		moveCheckedItemsDown?: boolean;
 		/** Not interactive, e.g. while the note isn't opened. It can still be scrolled. */
 		disabled: boolean;
 		/** Can be read and selected, but not edited. */
@@ -29,7 +33,11 @@
 	function createEditor(element: HTMLElement) {
 		const created = new Editor({
 			element,
-			extensions,
+			extensions: [
+				...extensions,
+				// Only in the editor: it changes how editing goes, not what notes can contain.
+				MoveCheckedItems.configure({ enabled: () => moveCheckedItemsDown })
+			],
 			content: untrack(() => initialContent),
 			autofocus: false,
 			onUpdate: () => onUpdateData?.(created.getHTML())

@@ -162,6 +162,21 @@
 							bind:checked={settings.hideTagsOfHiddenNotes}
 						/>
 					</div>
+					<div class="preferenceItem">
+						<div>
+							<label for="pref-moveChecked">Move checked items down</label>
+							<p>
+								When you check an item in a checklist, move it to the bottom of the list. Unchecking
+								it moves it back up.
+							</p>
+						</div>
+						<input
+							id="pref-moveChecked"
+							class="themedCheckbox"
+							type="checkbox"
+							bind:checked={settings.moveCheckedItemsDown}
+						/>
+					</div>
 				</div>
 				<div class="preferencesList">
 					<h2>Security</h2>

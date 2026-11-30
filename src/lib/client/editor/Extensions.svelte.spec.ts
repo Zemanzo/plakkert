@@ -86,6 +86,68 @@ describe('the editor', () => {
 		expect(edit(first).getHTML()).toBe(first);
 	});
 
+	describe('checklists right after one another', () => {
+		const list = (...items: string[]) =>
+			'<ul data-type="taskList">' +
+			items
+				.map((item) => `<li data-type="taskItem" data-checked="false"><p>${item}</p></li>`)
+				.join('') +
+			'</ul>';
+		const itemsPerList = () =>
+			[...editor!.view.dom.querySelectorAll(':scope > ul[data-type="taskList"]')].map((ul) =>
+				[...ul.querySelectorAll(':scope > li > div > p')].map((p) => p.textContent)
+			);
+
+		it('become one list when the line between them is deleted', () => {
+			edit(list('A', 'B') + '<p>x</p>' + list('C'));
+			const paragraph = editor!.state.doc.child(1);
+			const at = editor!.state.doc.child(0).nodeSize;
+			editor!.commands.deleteRange({ from: at, to: at + paragraph.nodeSize });
+			expect(itemsPerList()).toEqual([['A', 'B', 'C']]);
+		});
+
+		it('become one on any edit, also three in a row', () => {
+			edit(list('A') + list('B') + list('C'));
+			editor!.commands.insertContentAt(0, '<h2>Top</h2>');
+			expect(itemsPerList()).toEqual([['A', 'B', 'C']]);
+		});
+
+		it('become one when nested in an item', () => {
+			edit(
+				'<ul data-type="taskList"><li data-type="taskItem" data-checked="false"><p>A</p>' +
+					list('B') +
+					list('C') +
+					'</li></ul>'
+			);
+			editor!.commands.insertContentAt(0, '<h2>Top</h2>');
+			const nested = editor!.view.dom.querySelectorAll('li ul[data-type="taskList"]');
+			expect(
+				[...nested].map((ul) => [...ul.querySelectorAll('p')].map((p) => p.textContent))
+			).toEqual([['B', 'C']]);
+		});
+
+		it('come apart again in one undo', () => {
+			edit(list('A') + '<p>x</p>' + list('B'));
+			const at = editor!.state.doc.child(0).nodeSize;
+			editor!.commands.deleteRange({ from: at, to: at + editor!.state.doc.child(1).nodeSize });
+			editor!.commands.undo();
+			expect(itemsPerList()).toEqual([['A'], ['B']]);
+			expect(editor!.state.doc.child(1).textContent).toBe('x');
+		});
+
+		it('stay apart with something in between', () => {
+			edit(list('A') + '<p>Between</p>' + list('B'));
+			editor!.commands.insertContentAt(editor!.state.doc.content.size, '<p>End</p>');
+			expect(itemsPerList()).toEqual([['A'], ['B']]);
+		});
+
+		it('are kept as they are until the note is edited', () => {
+			const html = edit(list('A') + list('B')).getHTML();
+			expect(itemsPerList()).toEqual([['A'], ['B']]);
+			expect(html.match(/data-type="taskList"/g)).toHaveLength(2);
+		});
+	});
+
 	it('shows a placeholder in empty lines', () => {
 		const element = edit('<h1></h1><p></p>').view.dom;
 		const empty = [...element.querySelectorAll('.is-empty')];
