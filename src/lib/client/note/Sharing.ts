@@ -36,6 +36,8 @@ export async function listShares(noteId: string) {
 /**
  * Shares a note with another user, or changes their permission. The note key
  * is encrypted with the recipient's public key, so only they can decrypt it.
+ *
+ * @returns The recipient's username, as the server has it.
  */
 export async function shareNote(
 	noteId: string,
@@ -43,7 +45,7 @@ export async function shareNote(
 	username: string,
 	permissions: NotePermission
 ) {
-	let recipient: { id: string; publicKey: string };
+	let recipient: { id: string; username: string; publicKey: string };
 	try {
 		const response = await request(`/api/users/${encodeURIComponent(username.trim())}`);
 		recipient = await response.json();
@@ -66,6 +68,7 @@ export async function shareNote(
 	} catch (error) {
 		throw toSharingError(error);
 	}
+	return recipient.username;
 }
 
 /** Stops sharing a note with a user. */

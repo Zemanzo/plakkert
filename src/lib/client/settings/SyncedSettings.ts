@@ -13,9 +13,16 @@ export interface SyncedSettings {
 	 * listed come after these, sorted by name.
 	 */
 	tagOrder: string[];
+	/**
+	 * Usernames of the users the user shared notes with, most recent first, also when they aren't
+	 * shared anymore. See `note/SharedWith.ts`.
+	 */
+	sharedWith: string[];
 }
 
-export const defaultSyncedSettings: SyncedSettings = { tagOrder: [] };
+export const defaultSyncedSettings: SyncedSettings = { tagOrder: [], sharedWith: [] };
+
+const isString = (value: unknown) => typeof value === 'string';
 
 type SettingsUser = Pick<RuntimeUser, 'id' | 'publicKeyUint8' | 'decodedPrivateKey'>;
 
@@ -26,10 +33,9 @@ type SettingsUser = Pick<RuntimeUser, 'id' | 'publicKeyUint8' | 'decodedPrivateK
 export function parseSyncedSettings(value: unknown): SyncedSettings {
 	const settings = { ...defaultSyncedSettings };
 	if (typeof value !== 'object' || value === null) return settings;
-	const { tagOrder } = value as Record<string, unknown>;
-	if (Array.isArray(tagOrder)) {
-		settings.tagOrder = tagOrder.filter((tag): tag is string => typeof tag === 'string');
-	}
+	const { tagOrder, sharedWith } = value as Record<string, unknown>;
+	if (Array.isArray(tagOrder)) settings.tagOrder = tagOrder.filter(isString);
+	if (Array.isArray(sharedWith)) settings.sharedWith = sharedWith.filter(isString);
 	return settings;
 }
 
