@@ -2,7 +2,12 @@
 <html lang="en">
 	<head>
 		<meta charset="utf-8" />
-		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<!-- The on-screen keyboard makes the page smaller, rather than covering the bottom of it,
+		     where an open note has its buttons. (Not in Safari, which doesn't support this.) -->
+		<meta
+			name="viewport"
+			content="width=device-width, initial-scale=1, interactive-widget=resizes-content"
+		/>
 		<meta name="text-scale" content="scale" />
 		<script>
 			// Apply the theme before first paint. Kept in sync by applyTheme() in Preferences.ts.
