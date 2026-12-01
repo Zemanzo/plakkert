@@ -12,6 +12,7 @@
 		entries,
 		focusedNoteId = $bindable(),
 		twoColumns = false,
+		tallLongNotes = false,
 		selectedIds,
 		selecting = false,
 		onSelect,
@@ -22,6 +23,8 @@
 		focusedNoteId: string | null;
 		/** Shows at least two notes side by side, even when they have to be narrower for that. */
 		twoColumns?: boolean;
+		/** Shows notes with a lot of content twice as tall. */
+		tallLongNotes?: boolean;
 		/** The notes that are selected. */
 		selectedIds?: ReadonlySet<string>;
 		/** While notes are being selected, clicking a note selects it, rather than opening it. */
@@ -66,9 +69,12 @@
 	const flipDuration = (id: string) =>
 		reducedMotion || focusedNoteId !== null || id === reorder.draggedId ? 0 : 200;
 
-	/** Long notes are two rows tall. Not hidden ones, as that would tell something about them. */
+	/**
+	 * Long notes are two rows tall, if they should be. Not hidden ones, as that would tell
+	 * something about them.
+	 */
 	const rowsFor = (entry: NoteEntry) =>
-		!isHidden(entry.tags) && isLongNote(entry.note.data.content) ? 2 : 1;
+		tallLongNotes && !isHidden(entry.tags) && isLongNote(entry.note.data.content) ? 2 : 1;
 
 	/** Where the arrow keys move a note: next to it in the order, or to what's above or below it. */
 	function arrowTarget(key: string, from: number) {

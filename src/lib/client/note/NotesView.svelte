@@ -158,7 +158,7 @@
 	const canCreate = $derived(view.kind === 'notes' || view.kind === 'tag');
 	// The archive and the trash are in the order notes ended up there.
 	const canReorder = $derived(view.kind === 'notes' || view.kind === 'tag');
-	const twoColumns = preferencesOf(user).twoColumnsOnNarrowScreens;
+	const { twoColumnsOnNarrowScreens: twoColumns, tallLongNotes } = preferencesOf(user);
 
 	async function move(entries: NoteEntry[], from: number, to: number) {
 		try {
@@ -419,6 +419,7 @@
 				entries={shownMain}
 				bind:focusedNoteId
 				{twoColumns}
+				{tallLongNotes}
 				{selectedIds}
 				{selecting}
 				onSelect={selectNote}
@@ -432,6 +433,7 @@
 					entries={shownArchived}
 					bind:focusedNoteId
 					{twoColumns}
+					{tallLongNotes}
 					{selectedIds}
 					{selecting}
 					onSelect={selectNote}

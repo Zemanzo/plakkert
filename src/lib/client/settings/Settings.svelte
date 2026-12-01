@@ -153,6 +153,18 @@
 					</div>
 					<div class="preferenceItem">
 						<div>
+							<label for="pref-tallLongNotes">Taller long notes</label>
+							<p>Show notes with a lot of content twice as tall.</p>
+						</div>
+						<input
+							id="pref-tallLongNotes"
+							class="themedCheckbox"
+							type="checkbox"
+							bind:checked={settings.tallLongNotes}
+						/>
+					</div>
+					<div class="preferenceItem">
+						<div>
 							<label for="pref-hideTags">Hide the tags of hidden notes</label>
 						</div>
 						<input
