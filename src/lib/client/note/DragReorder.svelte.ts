@@ -1,3 +1,5 @@
+import { movesCloser, readGridSize, rowsOf } from './GridLayout';
+
 /** How far the mouse has to move with the button down before a note is picked up. */
 const DRAG_THRESHOLD = 6;
 /** On touch screens, a note is picked up by holding it, so that swiping still scrolls. */
@@ -27,8 +29,9 @@ export const sameOrder = (a: string[], b: string[]) =>
  *
  * The grid renders its notes in `order` while that is set, each in an
  * element with `data-slot-id` as a direct child of the grid, which must be
- * positioned (so it is the slots' offset parent). The dragged slot should be
- * moved by `offset`.
+ * positioned (so it is the slots' offset parent). Slots that are more than
+ * one row tall say so with `data-rows`. The dragged slot should be moved by
+ * `offset`.
  */
 export class DragReorder {
 	/** The ids in the order to show: while dragging, and right after a drop until the notes catch up. */
@@ -251,6 +254,8 @@ export class DragReorder {
 		const id = this.draggedId!;
 		const targetId = slots[target]?.dataset.slotId;
 		if (!targetId || targetId === id) return;
+		const from = slots.findIndex((slot) => slot.dataset.slotId === id);
+		if (!movesCloser(slots.map(rowsOf), from, target, { x, y }, readGridSize(this.#grid!))) return;
 		const reordered = order.filter((other) => other !== id);
 		reordered.splice(order.indexOf(targetId), 0, id);
 		this.order = reordered;

@@ -1,8 +1,11 @@
 <script lang="ts">
 	import { tick } from 'svelte';
 	import { flip } from 'svelte/animate';
+	import { isHidden } from '../tags/Tags';
 	import { DragReorder } from './DragReorder.svelte';
+	import { findAt, placeInGrid, readGridSize } from './GridLayout';
 	import Note from './Note.svelte';
+	import { isLongNote } from './NoteLength';
 	import type { NoteEntry } from './NoteStore.svelte';
 
 	let {
@@ -63,6 +66,23 @@
 	const flipDuration = (id: string) =>
 		reducedMotion || focusedNoteId !== null || id === reorder.draggedId ? 0 : 200;
 
+	/** Long notes are two rows tall. Not hidden ones, as that would tell something about them. */
+	const rowsFor = (entry: NoteEntry) =>
+		!isHidden(entry.tags) && isLongNote(entry.note.data.content) ? 2 : 1;
+
+	/** Where the arrow keys move a note: next to it in the order, or to what's above or below it. */
+	function arrowTarget(key: string, from: number) {
+		if (key === 'ArrowLeft') return from - 1;
+		if (key === 'ArrowRight') return from + 1;
+		if ((key !== 'ArrowUp' && key !== 'ArrowDown') || !grid) return null;
+		// In the order of `ids`, which isn't the one that's shown while a move is being saved.
+		const places = placeInGrid(entries.map(rowsFor), readGridSize(grid).columns);
+		const { row, column, rows: height } = places[from];
+		if (key === 'ArrowUp') return findAt(places, row - 1, column);
+		const below = findAt(places, row + height, column);
+		return below === -1 ? ids.length - 1 : below;
+	}
+
 	function move(from: number, to: number) {
 		announcement = `Moved to position ${to + 1} of ${entries.length}.`;
 		return onMove!(from, to);
@@ -73,21 +93,13 @@
 		if (!event.shiftKey || !canReorder || !grid) return;
 		if (!(note instanceof HTMLElement) || !note.matches('[data-note-id]')) return;
 
-		const slots = [...grid.children] as HTMLElement[];
-		const columns = slots.filter((slot) => slot.offsetTop === slots[0].offsetTop).length;
-		const steps: Record<string, number> = {
-			ArrowLeft: -1,
-			ArrowRight: 1,
-			ArrowUp: -columns,
-			ArrowDown: columns
-		};
-		const step = steps[event.key];
-		if (!step) return;
-		event.preventDefault();
-
 		const id = note.dataset.noteId!;
 		const from = ids.indexOf(id);
-		const to = Math.max(0, Math.min(ids.length - 1, from + step));
+		const target = arrowTarget(event.key, from);
+		if (target === null) return;
+		event.preventDefault();
+
+		const to = Math.max(0, Math.min(ids.length - 1, target));
 		if (to === from) return;
 		reorder.showMoved(from, to);
 		move(from, to);
@@ -114,6 +126,7 @@
 			class:closed={entry.note.id !== focusedNoteId}
 			class:isDragged
 			data-slot-id={entry.note.id}
+			data-rows={rowsFor(entry)}
 			style:translate={isDragged ? `${reorder.offset.x}px ${reorder.offset.y}px` : null}
 			animate:flip={{ duration: flipDuration(entry.note.id) }}
 		>
@@ -136,11 +149,14 @@
 	.notesGrid {
 		/* The slots' offset parent, which dragging relies on. */
 		position: relative;
+		--row-height: 250px;
+		--gap: 8px;
 		display: grid;
 		grid-template-columns: repeat(auto-fill, minmax(min(350px, 100%), 1fr));
-		grid-auto-rows: minmax(40px, auto);
+		/* All the same, so notes of two rows leave no gaps between notes (see GridLayout.ts). */
+		grid-auto-rows: var(--row-height);
 		align-items: start;
-		gap: 8px;
+		gap: var(--gap);
 		align-content: start;
 		justify-content: center;
 		max-width: 100%;
@@ -158,9 +174,8 @@
 
 	/* Smaller notes, when that's what it takes to fit two of them side by side. */
 	@media (max-width: 600px) {
-		/* Not while it's still moving back into place after closing. */
-		.twoColumns .slot.closed :global(.container:not(.isFloating)) {
-			height: 200px;
+		.twoColumns {
+			--row-height: 200px;
 		}
 
 		.twoColumns .slot.closed :global([data-note-id]) {
@@ -169,6 +184,13 @@
 	}
 
 	.slot {
+		--note-height: var(--row-height);
+
+		&[data-rows='2'] {
+			--note-height: calc(2 * var(--row-height) + var(--gap));
+			grid-row: span 2;
+		}
+
 		/* A dropped note glides into its place. */
 		transition:
 			translate var(--transition-duration) ease,
