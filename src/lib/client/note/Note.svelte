@@ -206,7 +206,6 @@
 	let floatTop = $state('0');
 	let floatWidth = $state('0');
 	let floatHeight = $state('0');
-	let placeholderHeight = $state(0);
 
 	$effect(() => {
 		if (isFocused) {
@@ -220,7 +219,6 @@
 		if (!containerElement) return;
 
 		const rect = containerElement.getBoundingClientRect();
-		placeholderHeight = rect.height;
 
 		// Phase 1: pin element at its current viewport position (no visual jump)
 		floatLeft = rect.left + 'px';
@@ -338,7 +336,7 @@
 </script>
 
 {#if isFloating}
-	<div bind:this={placeholder} class="placeholder" style="height: {placeholderHeight}px"></div>
+	<div bind:this={placeholder} class="placeholder"></div>
 {/if}
 <!-- svelte-ignore a11y_click_events_have_key_events -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -539,6 +537,7 @@
 	.placeholder {
 		min-width: min(350px, 100%);
 		max-width: 500px;
+		height: var(--note-height);
 		background: #0003;
 		border-radius: var(--radius-sm);
 	}
@@ -546,7 +545,8 @@
 	.container {
 		min-width: min(350px, 100%);
 		max-width: 500px;
-		height: 250px;
+		/* From NotesGrid. Not 100%: that becomes the height of the screen when the note is opened. */
+		height: var(--note-height);
 		display: flex;
 		align-items: center;
 		justify-content: center;

@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import {
+	clickNoteButton,
 	closeNote,
 	expect,
 	newNote,
@@ -128,6 +129,111 @@ test('notes can be reordered by dragging them, and the order syncs', async ({ ap
 		await syncNow(page);
 		const other = await app.login(username);
 		await expect(notes(other.page)).toHaveText([/Fourth/, /First/, /Second/, /Third/]);
+	});
+});
+
+test('long notes are taller, and can be reordered along with the others', async ({ app }) => {
+	const { page } = await app.register(uniqueName('tall'), {
+		viewport: { width: 1300, height: 900 }
+	});
+	for (const text of ['Fifth', 'Fourth', 'Third']) await newNote(page, text);
+	await newNote(page, `Long${'\nmore'.repeat(12)}`);
+	await newNote(page, 'First');
+	/** Rounded, as browsers differ in the last decimals. */
+	const box = async (text: string) => {
+		const { x, y, width, height } = (await note(page, text).boundingBox())!;
+		return {
+			x: Math.round(x),
+			y: Math.round(y),
+			width: Math.round(width),
+			height: Math.round(height)
+		};
+	};
+	const height = async (text: string) => (await box(text)).height;
+
+	await test.step('a long note is as tall as two others, which go around it', async () => {
+		await expect.poll(() => height('Long')).toBe(508);
+		expect(await height('First')).toBe(250);
+		const [first, long, third, fourth, fifth] = await Promise.all(
+			['First', 'Long', 'Third', 'Fourth', 'Fifth'].map(box)
+		);
+		// Two or three columns, depending on the room for them next to the navigation.
+		expect(long.y).toBe(first.y);
+		expect(long.x).toBeGreaterThan(first.x);
+		const below = third.x === first.x ? third : fourth;
+		expect([below.x, below.y]).toEqual([first.x, first.y + 258]);
+		expect(fifth.y).toBeGreaterThan(first.y);
+	});
+
+	await test.step('it opens from its place, and goes back there', async () => {
+		const before = await box('Long');
+		// The tallest it is in the first frames, before it starts to grow.
+		const tallest = await note(page, 'Long').evaluate(async (element) => {
+			const container = element.parentElement!;
+			(element as HTMLElement).click();
+			await new Promise(requestAnimationFrame);
+			return container.getBoundingClientRect().height;
+		});
+		expect(Math.round(tallest)).toBe(508);
+		await expect(openedNote(page)).toHaveCount(1);
+		await page.waitForTimeout(400);
+		await closeNote(page);
+		await expect.poll(() => box('Long')).toEqual(before);
+	});
+
+	await test.step('dragged over it, a note does not keep changing places with it', async () => {
+		const source = await box('First');
+		const target = await box('Long');
+		await page.mouse.move(source.x + source.width / 2, source.y + 60);
+		await page.mouse.down();
+		await page.mouse.move(target.x + target.width / 2, target.y + 400, { steps: 15 });
+		await page.waitForTimeout(300);
+		const orders = await page.evaluate(async () => {
+			const seen = new Set<string>();
+			for (let i = 0; i < 30; i++) {
+				await new Promise(requestAnimationFrame);
+				const slots = [...document.querySelectorAll<HTMLElement>('[data-slot-id]')];
+				seen.add(slots.map((slot) => slot.dataset.slotId).join());
+			}
+			return seen.size;
+		});
+		expect(orders).toBe(1);
+		await page.keyboard.press('Escape');
+		await page.mouse.up();
+		await expect(notes(page)).toHaveText([/First/, /Long/, /Third/, /Fourth/, /Fifth/]);
+		// It glides back to its place, which the next step drags to.
+		await expect.poll(() => box('First')).toEqual(source);
+	});
+
+	await test.step('it can be dragged to the place of another note', async () => {
+		await drag(page, 'Long', 'First');
+		await expect(notes(page)).toHaveText([/Long/, /First/, /Third/, /Fourth/, /Fifth/]);
+		await expect.poll(() => height('Long')).toBe(508);
+	});
+
+	await test.step('with one column, notes move past it with the keyboard and by dragging', async () => {
+		await page.setViewportSize({ width: 390, height: 1100 });
+		await note(page, 'First').focus();
+		await page.keyboard.press('Shift+ArrowUp');
+		await expect(notes(page)).toHaveText([/First/, /Long/, /Third/, /Fourth/, /Fifth/]);
+		// The new order shows before it's saved, and the next move goes by what's saved.
+		await page.waitForTimeout(400);
+		await page.keyboard.press('Shift+ArrowDown');
+		await expect(notes(page)).toHaveText([/Long/, /First/, /Third/, /Fourth/, /Fifth/]);
+		await page.waitForTimeout(400);
+		await drag(page, 'First', 'Long');
+		await expect(notes(page)).toHaveText([/First/, /Long/, /Third/, /Fourth/, /Fifth/]);
+	});
+
+	await test.step('hidden, it is like any other note', async () => {
+		await page.setViewportSize({ width: 1300, height: 900 });
+		await openNote(page, 'Long');
+		await clickNoteButton(page, 'Hide when closed');
+		await page.locator('#hideOptions input[type=checkbox]').check();
+		await closeNote(page);
+		const hidden = notes(page).nth(1);
+		await expect(hidden).not.toContainText('Long');
+		await expect.poll(async () => Math.round((await hidden.boundingBox())!.height)).toBe(250);
 	});
 });
 

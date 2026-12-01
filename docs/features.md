@@ -35,6 +35,9 @@ Notes can be shared with other users, who can view or edit them.
 - **Your own order**: drag notes around, or on a touch screen hold a note and then drag it. With
   the keyboard, Shift and the arrow keys move the selected note. The archive and the trash are in
   the order notes ended up there.
+- **Long notes**: notes with a lot of content are twice as tall, so more of them can be read
+  without opening them. Hidden notes aren't, so their size tells nothing about their text. This
+  can be turned off in the settings, separately on each device.
 - **Several notes at once**: Ctrl+click a note (⌘-click on a Mac, or Ctrl+Space) to select it, or
   turn on selecting with the button next to "New note", which also works on touch screens. While
   selecting, clicking a note selects it, Shift+click (or Shift+Space) also selects the notes
