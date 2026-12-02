@@ -179,7 +179,7 @@
 							<label for="pref-moveChecked">Move checked items down</label>
 							<p>
 								When you check an item in a checklist, move it to the bottom of the list. Unchecking
-								it moves it back up.
+								it moves it back to where it was.
 							</p>
 						</div>
 						<input
