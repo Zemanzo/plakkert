@@ -1,7 +1,12 @@
 <script lang="ts">
+	import { getContext } from 'svelte';
 	import CloseIcon from '@iconify-svelte/lucide/x';
 	import Button from '../components/Button.svelte';
 	import type { NotePermission } from '../Database';
+	import { updateSyncedSettings, type SyncedSettings } from '../settings/SyncedSettings';
+	import type { RuntimeUser } from '#lib/types.js';
+	import type { NoteStore } from './NoteStore.svelte';
+	import { suggestSharedWith, withoutSharedWith, withSharedWith } from './SharedWith';
 	import { listShares, shareNote, unshareNote, type NoteShare } from './Sharing';
 
 	let {
@@ -13,8 +18,19 @@
 		noteKey: Uint8Array;
 	} = $props();
 
+	const user = getContext<() => RuntimeUser>('user')();
+	const store = getContext<() => NoteStore>('notes')();
+
 	let shares = $state<NoteShare[] | null>(null);
 	let username = $state('');
+	let usernameInput = $state<HTMLInputElement>();
+	const suggestions = $derived(
+		suggestSharedWith(
+			store.settings.sharedWith,
+			username,
+			(shares ?? []).map((share) => share.username)
+		)
+	);
 	let permission = $state<NotePermission>('edit');
 	/** Set while a change is being made, which blocks making another one. */
 	let busy = $state(false);
@@ -54,11 +70,29 @@
 		}
 	}
 
+	/** Only a convenience, so sharing doesn't fail when it does. */
+	async function updateSharedWith(update: (settings: SyncedSettings) => SyncedSettings) {
+		try {
+			await updateSyncedSettings(user, update);
+		} catch (error) {
+			console.warn('Could not save who notes were shared with', error);
+		}
+	}
+
 	async function onsubmit(event: SubmitEvent) {
 		event.preventDefault();
-		if (await run(() => shareNote(noteId, noteKey, username, permission))) {
-			username = '';
-		}
+		let recipient = '';
+		const shared = await run(async () => {
+			recipient = await shareNote(noteId, noteKey, username, permission);
+		});
+		// Also when only refreshing the list failed, after sharing it.
+		if (recipient) await updateSharedWith((settings) => withSharedWith(settings, recipient));
+		if (shared) username = '';
+	}
+
+	function pick(name: string) {
+		username = name;
+		usernameInput?.focus();
 	}
 </script>
 
@@ -69,6 +103,7 @@
 			aria-label="Username"
 			placeholder="Username"
 			autocomplete="off"
+			bind:this={usernameInput}
 			bind:value={username}
 			readonly={busy}
 			required
@@ -82,6 +117,27 @@
 
 	{#if errorMessage}
 		<p class="error">{errorMessage}</p>
+	{/if}
+
+	{#if suggestions.length > 0}
+		<div class="suggestions" role="group" aria-label="People you shared with before">
+			{#each suggestions as name (name)}
+				<span class="suggestion">
+					<button type="button" class="name" disabled={busy} onclick={() => pick(name)}>
+						{name}
+					</button>
+					<button
+						type="button"
+						class="forget"
+						aria-label={`Don’t suggest ${name} anymore`}
+						title="Don’t suggest anymore"
+						onclick={() => updateSharedWith((settings) => withoutSharedWith(settings, name))}
+					>
+						<CloseIcon width="14px" />
+					</button>
+				</span>
+			{/each}
+		</div>
 	{/if}
 
 	{#if shares === null}
@@ -159,6 +215,47 @@
 		&.error {
 			color: var(--color-red);
 			opacity: 1;
+		}
+	}
+
+	/* Those that don't fit scroll, so there's room for who the note is shared with. */
+	.suggestions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--spacing-xs);
+		max-height: 6rem;
+		overflow-y: auto;
+	}
+
+	.suggestion {
+		display: flex;
+		max-width: 100%;
+		border-radius: 999px;
+		background: var(--color-input-background);
+		font-size: 0.9rem;
+
+		button {
+			cursor: pointer;
+
+			&:hover {
+				background-color: #8882;
+			}
+		}
+
+		.name {
+			overflow: hidden;
+			padding: var(--spacing-xs) 0 var(--spacing-xs) var(--spacing-md);
+			border-radius: 999px 0 0 999px;
+			text-overflow: ellipsis;
+			white-space: nowrap;
+		}
+
+		.forget {
+			display: flex;
+			flex-shrink: 0;
+			align-items: center;
+			padding: var(--spacing-xs) var(--spacing-sm);
+			border-radius: 0 999px 999px 0;
 		}
 	}
 

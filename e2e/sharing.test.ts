@@ -19,6 +19,67 @@ import {
 	waitSynced
 } from './helpers';
 
+test('users notes were shared with are suggested, also on other devices', async ({ app }) => {
+	const alice = uniqueName('alice');
+	const bob = uniqueName('Bob');
+	const bobLower = bob.toLowerCase();
+	const { page } = await app.register(alice);
+	await app.register(bob);
+	await newNote(page, 'First note');
+	await newNote(page, 'Second note');
+	const suggestions = (on: typeof page) =>
+		on.locator('#shareOptions').getByRole('group', { name: 'People you shared with before' });
+
+	await test.step('not while the note is shared with them', async () => {
+		await openSharing(page, 'First note');
+		await expect(suggestions(page)).toHaveCount(0);
+		await share(page, 'nobody-by-this-name', 'view');
+		await expect(page.locator('#shareOptions .error')).toContainText('There is no user called');
+		await share(page, bob, 'view');
+		await expect(page.locator('#shareOptions li', { hasText: bobLower })).toBeVisible();
+		await expect(page.locator('#shareOptions input[aria-label=Username]')).toHaveValue('');
+		await expect(suggestions(page)).toHaveCount(0);
+	});
+
+	await test.step('but still after sharing with them stopped', async () => {
+		await page.click(`#shareOptions button[aria-label="Stop sharing with ${bobLower}"]`);
+		await expect(
+			suggestions(page).getByRole('button', { name: bobLower, exact: true })
+		).toBeVisible();
+		await closeNote(page);
+		await syncNow(page);
+	});
+
+	const other = await app.login(alice);
+	await test.step('on another device, picking them fills in their name', async () => {
+		await syncNow(other.page);
+		await openSharing(other.page, 'Second note');
+		await suggestions(other.page).getByRole('button', { name: bobLower, exact: true }).click();
+		await expect(other.page.locator('#shareOptions input[aria-label=Username]')).toHaveValue(
+			bobLower
+		);
+		await other.page.click('#shareOptions button[type=submit]');
+		await expect(other.page.locator('#shareOptions li', { hasText: bobLower })).toBeVisible();
+		await closeNote(other.page);
+	});
+
+	await test.step('until they are removed', async () => {
+		await openSharing(other.page, 'First note');
+		await suggestions(other.page)
+			.getByRole('button', { name: `Don’t suggest ${bobLower} anymore` })
+			.click();
+		await expect(suggestions(other.page)).toHaveCount(0);
+		await expect(other.page.locator('#shareOptions:popover-open')).toBeVisible();
+		await closeNote(other.page);
+		await syncNow(other.page);
+
+		await syncNow(page);
+		await openSharing(page, 'First note');
+		await expect(page.locator('#shareOptions')).toContainText('Not shared with anyone yet.');
+		await expect(suggestions(page)).toHaveCount(0);
+	});
+});
+
 test('sharing notes with view and edit permissions', async ({ app }) => {
 	const alice = uniqueName('alice');
 	// Usernames are case-insensitive; sharing should work however it's typed.

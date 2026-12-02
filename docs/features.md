@@ -24,6 +24,8 @@ Notes can be shared with other users, who can view or edit them.
 - Only the owner can share, change permissions or stop sharing; recipients can remove a shared
   note from their own notes.
 - Changing who a note is shared with needs a connection; editing shared notes works offline.
+- Users you shared notes with are suggested the next time, also on your other devices, until you
+  remove them. This list is encrypted, like the other settings.
 
 ## Organizing notes
 
