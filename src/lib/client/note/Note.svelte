@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Editor } from '@tiptap/core';
 	import { getContext, untrack } from 'svelte';
 	import ArrowLeftIcon from '@iconify-svelte/lucide/arrow-left';
 	import CheckIcon from '@iconify-svelte/lucide/check';
@@ -8,8 +9,10 @@
 	import type { HistoryVersion } from '../history/NoteHistory';
 	import NoteHistoryDialog from '../history/NoteHistoryDialog.svelte';
 	import { formatEdited, formatFullTime, formatVersionTime } from './EditedTime';
+	import FormattingBar from '../editor/FormattingBar.svelte';
 	import NotePreview from '../editor/NotePreview.svelte';
 	import RichTextComposer from '../editor/RichTextComposer.svelte';
+	import UndoButtons from '../editor/UndoButtons.svelte';
 	import { toasts } from '../components/ToastStore.svelte';
 	import {
 		daysUntilDeleted,
@@ -97,6 +100,8 @@
 	let editorContent = $state(untrack(() => note.data.content));
 	// Bumped to recreate the editor when the content changed elsewhere.
 	let editorRevision = $state(0);
+	/** The editor of the open note. */
+	let editor = $state.raw<Editor>();
 	// On a touch screen, focusing the editor brings up the keyboard, which is in the way when
 	// reading a note. Only new, empty notes are focused right away there.
 	const autofocus = $derived(!isTouchScreen || htmlToText(note.data.content) === '');
@@ -376,6 +381,9 @@
 						{formatEdited(note.updatedAt)}
 					</time>
 				</span>
+				{#if canEdit}
+					<UndoButtons {editor} />
+				{/if}
 				{#if keepsHistory}
 					<button
 						class="historyButton"
@@ -410,6 +418,7 @@
 					focused
 					{autofocus}
 					{moveCheckedItemsDown}
+					bind:editor
 					initialContent={editorContent}
 					onUpdateData={(htmlContent) => save({ ...currentData, content: htmlContent })}
 				/>
@@ -448,6 +457,9 @@
 			</div>
 		{/if}
 		{#if isFocused}
+			{#if canEdit}
+				<FormattingBar {editor} />
+			{/if}
 			<NoteOptions
 				noteId={id}
 				{noteKey}
@@ -656,6 +668,9 @@
 	}
 
 	.edited {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
 
@@ -716,6 +731,15 @@
 		div[role='button'] {
 			padding-inline: 0;
 			padding: var(--spacing-xs) var(--spacing-sm);
+		}
+
+		/* There's too little padding for the buttons at both ends to stick out into. */
+		.noteHeader {
+			margin-right: 0;
+		}
+
+		.back {
+			margin-left: 0;
 		}
 	}
 </style>

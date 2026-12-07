@@ -221,6 +221,15 @@
 		}
 	}
 
+	/* While typing on a phone, the keyboard leaves little room, which is better used for the note.
+	   These are back once the keyboard is gone. */
+	@media (pointer: coarse) and (max-width: 600px) and (max-height: 540px) {
+		:global(.isFocused:has(.ProseMirror:focus, .formatting:focus-within, .formatting :popover-open))
+			.optionsContainer {
+			display: none;
+		}
+	}
+
 	.hideOptions {
 		display: flex;
 		flex-direction: column;
