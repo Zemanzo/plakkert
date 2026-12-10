@@ -41,12 +41,12 @@ export async function sealTagFilter(tags: McpTagFilter, publicKey: Uint8Array) {
 /** Decrypts an app's filter. Null if it can't be decrypted, or isn't a filter. */
 export async function openTagFilter(
 	tagFilter: string | null,
-	{ publicKey, privateKey }: Keys
+	{ privateKey }: Keys
 ): Promise<McpTagFilter | null> {
 	if (!tagFilter) return [];
 	try {
 		const tags = parseMcpTagFilter(
-			await decryptForUser(Uint8Array.fromBase64(tagFilter), publicKey, privateKey)
+			await decryptForUser(Uint8Array.fromBase64(tagFilter), privateKey)
 		);
 		if (!tags) console.warn('An app’s tag filter isn’t a list of tags');
 		return tags;

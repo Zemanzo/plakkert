@@ -127,7 +127,7 @@
 			autocomplete="off"
 			autocapitalize="characters"
 			spellcheck="false"
-			placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX"
+			placeholder="XXXX-XXXX-XXXX-XXXX-…"
 			bind:value={recoveryKey}
 			disabled={busy}
 			required

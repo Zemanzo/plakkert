@@ -146,7 +146,8 @@ function store(
 			row.id,
 			{
 				content: base64(crypto.encryptJson(changes.data, noteKey)),
-				updatedAt: after(row.updatedAt)
+				updatedAt: after(row.updatedAt),
+				keyGeneration: row.keyGeneration
 			},
 			{ keepPrevious: 'always' }
 		);
@@ -156,7 +157,8 @@ function store(
 	if (changes.userData) {
 		const result = writeTags(tx, caller.userId, row.id, {
 			tags: base64(crypto.encryptJson(serializeNoteUserData(changes.userData), noteKey)),
-			updatedAt: after(row.tagsUpdatedAt)
+			updatedAt: after(row.tagsUpdatedAt),
+			keyGeneration: row.keyGeneration
 		});
 		const problem = writeProblem(result);
 		if (problem) throw new WriteFailure(problem);
@@ -429,7 +431,8 @@ export function shareNote(
 				noteKey,
 				new Uint8Array(Buffer.from(recipient.publicKey, 'base64'))
 			);
-			upsertShare(tx, id, recipient.id, base64(sealed), permission);
+			const problem = upsertShare(tx, id, recipient.id, base64(sealed), permission);
+			if (problem) return fail(`The note couldn’t be shared: ${problem.message}.`);
 			return { ok: true, value: sharesOf(id, caller, tx) };
 		} finally {
 			crypto.forget(noteKey);

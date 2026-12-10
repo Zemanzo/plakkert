@@ -1,5 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { colorName, htmlToMarkdown, MCP_COLORS } from './notes';
+
+// What this imports opens the database: an empty one in memory, not the one on disk.
+vi.mock('$app/env', () => ({ building: true }));
+vi.mock('$app/env/private', () => ({ DATABASE_URL: ':memory:' }));
 
 describe('notes as Markdown', () => {
 	it('converts what the editor writes', () => {

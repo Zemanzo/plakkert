@@ -39,9 +39,7 @@ export async function decryptSyncedSettings(
 	user: SettingsUser
 ): Promise<SyncedSettings> {
 	if (!content) return { ...defaultSyncedSettings };
-	return parseSyncedSettings(
-		await decryptForUser(content, user.publicKeyUint8, user.decodedPrivateKey)
-	);
+	return parseSyncedSettings(await decryptForUser(content, user.decodedPrivateKey));
 }
 
 /**

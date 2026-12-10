@@ -13,9 +13,12 @@ import {
 } from '../history/LocalHistory';
 import { signInUsername } from '../auth/AuthApi';
 import { getUnlockedSession } from '../auth/Session';
+import { runKeyUpkeep } from '../keys/KeyUpkeep';
+import { decryptNoteKey, publicKeyOf, reencryptForNoteKey } from '../serialization/Serialize';
 import { mergeServerNote, mergeServerTags, type MergeAction, type TagsMergeAction } from './Merge';
 
-export type SyncStatus = 'idle' | 'syncing' | 'offline' | 'signed-out' | 'error';
+/** `outdated-keys`: the account's keys were replaced on another device, so log in again here. */
+export type SyncStatus = 'idle' | 'syncing' | 'offline' | 'signed-out' | 'outdated-keys' | 'error';
 
 interface SyncUser {
 	id: string;
@@ -38,6 +41,8 @@ interface ServerNote {
 	deletedAt: string | null;
 	/** Since when the owner keeps the note's history, or null when they don't. */
 	historySince?: number | null;
+	/** How often the note's key was rotated: `noteKey` holds as many earlier keys, up to 7. */
+	keyGeneration?: number;
 }
 
 /** The user's synced settings, as returned by the server. The content is base64 encoded. */
@@ -55,6 +60,8 @@ type ChooseTags = (
 const SYNC_DELAY_MS = 1000;
 /** How often to check for changes made on other devices. */
 const SYNC_INTERVAL_MS = 60_000;
+/** How often to check what's left to keep the notes safe from quantum computers. */
+const KEY_UPKEEP_INTERVAL_MS = 10 * 60_000;
 
 const isUnauthorized = (error: unknown) => error instanceof ApiError && error.status === 401;
 
@@ -77,9 +84,27 @@ export async function forgetNote(noteId: string, userId: string) {
 /** The tables to change a note from the server in, along with its history on this device. */
 const NOTE_TABLES = [db.noteKeys, ...historyTables];
 
+const generationOf = (record: { keyGeneration?: number } | undefined) => record?.keyGeneration ?? 0;
+
 /**
- * Stores the user's note key and permission, which can change when the owner
- * reshares, and their tags for the note if the server has newer ones.
+ * Whether the server has the same as this device, encrypted again after the note's key was
+ * rotated: the same time, but a later key. What's here can still be decrypted, but the server's
+ * is what gets sent from now on.
+ */
+const rotatedSince = (
+	local: { keyGeneration?: number } | undefined,
+	server: ServerNote,
+	localTime: Date | undefined,
+	serverTime: Date | null
+) =>
+	!!local &&
+	generationOf(server) > generationOf(local) &&
+	!!localTime &&
+	localTime.getTime() === serverTime?.getTime();
+
+/**
+ * Stores the user's note key and permission, which can change when the owner reshares or the
+ * note's key is rotated or sealed again, and their tags for the note if the server has newer ones.
  */
 async function updateAccess(
 	serverNote: ServerNote,
@@ -88,14 +113,19 @@ async function updateAccess(
 ) {
 	const noteKey = await db.noteKeys.where({ noteId: serverNote.id, userId }).first();
 	const tagsUpdatedAt = serverNote.tagsUpdatedAt ? new Date(serverNote.tagsUpdatedAt) : null;
+	const takeTags =
+		chooseTags(noteKey, { tagsUpdatedAt }) === 'take-server' ||
+		(!noteKey?.tagsDirty &&
+			rotatedSince(noteKey, serverNote, noteKey?.tagsUpdatedAt, tagsUpdatedAt));
 	const serverTags =
-		chooseTags(noteKey, { tagsUpdatedAt }) === 'take-server' && tagsUpdatedAt
+		takeTags && tagsUpdatedAt
 			? {
 					tags: serverNote.tags ? Uint8Array.fromBase64(serverNote.tags) : undefined,
 					tagsUpdatedAt,
 					tagsDirty: 0 as const
 				}
 			: {};
+	const keyGeneration = generationOf(serverNote);
 
 	if (!noteKey) {
 		await db.noteKeys.put({
@@ -104,12 +134,23 @@ async function updateAccess(
 			userId,
 			encryptedKey: Uint8Array.fromBase64(serverNote.noteKey),
 			permission: serverNote.permissions,
+			keyGeneration,
 			...serverTags
 		});
-	} else if (noteKey.permission !== serverNote.permissions || 'tags' in serverTags) {
-		await db.noteKeys
-			.where({ noteId: serverNote.id, userId })
-			.modify({ permission: serverNote.permissions, ...serverTags });
+		return;
+	}
+	const keyChanged =
+		noteKey.encryptedKey.toBase64() !== serverNote.noteKey ||
+		generationOf(noteKey) !== keyGeneration;
+	if (noteKey.permission !== serverNote.permissions || keyChanged || 'tags' in serverTags) {
+		await db.noteKeys.where({ noteId: serverNote.id, userId }).modify({
+			permission: serverNote.permissions,
+			...(keyChanged && {
+				encryptedKey: Uint8Array.fromBase64(serverNote.noteKey),
+				keyGeneration
+			}),
+			...serverTags
+		});
 	}
 }
 
@@ -126,7 +167,21 @@ async function applyServerNote(
 	const deletedAt = serverNote.deletedAt ? new Date(serverNote.deletedAt) : null;
 	const historySince = serverNote.historySince ?? null;
 	const local = await db.notes.get(serverNote.id);
-	const action = choose(local, { updatedAt, deletedAt });
+	let action = choose(local, { updatedAt, deletedAt });
+	if (
+		action === 'keep-local' &&
+		local &&
+		!local.dirty &&
+		!local.deletedAt &&
+		rotatedSince(
+			await db.noteKeys.where({ noteId: serverNote.id, userId }).first(),
+			serverNote,
+			local.updatedAt,
+			updatedAt
+		)
+	) {
+		action = 'take-server';
+	}
 
 	if (action === 'delete-local') {
 		await db.noteKeys.where({ noteId: serverNote.id }).delete();
@@ -323,6 +378,39 @@ interface PushItem {
 	size: number;
 }
 
+/**
+ * Makes sure what's sent is encrypted with a note's current key. What was encrypted on this device
+ * before the note's key was rotated (on another device, or by its owner) still has an earlier key,
+ * which the server refuses: that's encrypted again, with the key ring opened once per note.
+ */
+function encryptionUpdater() {
+	const privateKey = getUnlockedSession()?.privateKey;
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- local, never rendered
+	const rings = new Map<string, Promise<Uint8Array | null>>();
+	const ringOf = (noteKey: NoteKey) => {
+		let ring = rings.get(noteKey.noteId);
+		if (!ring) {
+			ring = privateKey
+				? decryptNoteKey(noteKey.encryptedKey, privateKey).catch(() => null)
+				: Promise.resolve(null);
+			rings.set(noteKey.noteId, ring);
+		}
+		return ring;
+	};
+	return async (data: Uint8Array, noteKey: NoteKey | undefined) => {
+		// Before the first rotation, there's only the one key to encrypt with.
+		if (!noteKey || generationOf(noteKey) === 0) return data;
+		const ring = await ringOf(noteKey);
+		if (!ring) return data;
+		try {
+			return await reencryptForNoteKey(data, ring);
+		} catch {
+			// Sent as it is; the server tells if that won't do.
+			return data;
+		}
+	};
+}
+
 /** What to send for the given changes to notes, tags and their history. */
 async function getPushItems(
 	userId: string,
@@ -341,20 +429,23 @@ async function getPushItems(
 	const ownKeys = new Map(
 		(await db.noteKeys.where({ userId }).toArray()).map((noteKey) => [noteKey.noteId, noteKey])
 	);
+	const withCurrentKey = encryptionUpdater();
 	for (const note of notes) {
 		if (note.deletedAt) {
 			itemFor(note.id).deletion = note;
 			itemFor(note.id).size += 100;
 			continue;
 		}
-		const content = note.data.toBase64();
+		const ownKey = ownKeys.get(note.id);
+		const content = (await withCurrentKey(note.data, ownKey)).toBase64();
 		const item = itemFor(note.id);
 		item.note = {
 			local: note,
 			body: {
 				content,
 				// Only used when the note doesn't exist on the server yet.
-				noteKey: ownKeys.get(note.id)?.encryptedKey.toBase64(),
+				noteKey: ownKey?.encryptedKey.toBase64(),
+				keyGeneration: generationOf(ownKey),
 				createdAt: note.createdAt.getTime(),
 				updatedAt: note.updatedAt.getTime()
 			}
@@ -364,24 +455,30 @@ async function getPushItems(
 	// Sent along with the note if that changed too. The server stores the note first, so a new
 	// note exists by the time its tags are stored.
 	for (const noteKey of noteKeys) {
-		const tags = (noteKey.tags ?? new Uint8Array()).toBase64();
+		const tags = noteKey.tags ? (await withCurrentKey(noteKey.tags, noteKey)).toBase64() : '';
 		const item = itemFor(noteKey.noteId);
 		item.tags = {
 			local: noteKey,
-			body: { tags, updatedAt: noteKey.tagsUpdatedAt?.getTime() ?? Date.now() }
+			body: {
+				tags,
+				updatedAt: noteKey.tagsUpdatedAt?.getTime() ?? Date.now(),
+				keyGeneration: generationOf(noteKey)
+			}
 		};
 		item.size += tags.length + 100;
 	}
 	// After the note too, so it exists by then if it's new.
 	for (const version of versions) {
-		const content = version.data.toBase64();
+		const ownKey = ownKeys.get(version.noteId);
+		const content = (await withCurrentKey(version.data, ownKey)).toBase64();
 		const item = itemFor(version.noteId);
 		item.versions ??= { local: [], body: [] };
 		item.versions.local.push(version);
 		item.versions.body.push({
 			content,
 			updatedAt: version.updatedAt.getTime(),
-			since: version.since
+			since: version.since,
+			keyGeneration: generationOf(ownKey)
 		});
 		item.size += content.length + 100;
 	}
@@ -634,12 +731,17 @@ class SyncEngine {
 	#stopListening: (() => void) | null = null;
 	/** Set when the server rejected the stored auth key, so we don't keep retrying. */
 	#signInRejected = false;
+	/** The key upkeep that's running, when it last ran, and whether it has more to do right away. */
+	#upkeep: Promise<void> | null = null;
+	#upkeepAt = 0;
+	#upkeepMore = false;
 
 	start(user: SyncUser) {
 		if (this.#user?.id === user.id) return;
 		this.stop();
 		this.#user = user;
 		this.#signInRejected = false;
+		this.#upkeepAt = 0;
 
 		const pending = liveQuery(() => countPendingChanges(user.id)).subscribe(
 			(count) => (this.pendingChanges = count)
@@ -675,6 +777,7 @@ class SyncEngine {
 	/** Waits for a sync that's still running, as one isn't interrupted by {@link stop}. */
 	async finished() {
 		await this.#running;
+		await this.#upkeep;
 	}
 
 	/** Syncs shortly after a local change. */
@@ -733,6 +836,8 @@ class SyncEngine {
 		} catch (error) {
 			if (error instanceof OfflineError) {
 				status = 'offline';
+			} else if (error instanceof OutdatedKeysError) {
+				status = 'outdated-keys';
 			} else if (isUnauthorized(error)) {
 				status = 'signed-out';
 			} else {
@@ -743,7 +848,34 @@ class SyncEngine {
 		// Ignore the result if the user signed out in the meantime.
 		if (this.#user?.id === user.id) {
 			this.status = status;
+			if (status === 'idle') this.#keepKeysUp(user);
 		}
+	}
+
+	/**
+	 * Does what's left to keep the user's notes safe from quantum computers, in the background,
+	 * now and then (see `../keys/KeyUpkeep.ts`). Syncs again when that changed something.
+	 */
+	#keepKeysUp(user: SyncUser) {
+		if (this.#upkeep) return;
+		if (!this.#upkeepMore && Date.now() - this.#upkeepAt < KEY_UPKEEP_INTERVAL_MS) return;
+		const session = getUnlockedSession();
+		if (session?.userId !== user.id) return;
+		this.#upkeep = runKeyUpkeep(user.id, session.privateKey)
+			.then(({ changed, more }) => {
+				// Only right away again if this time got somewhere, so a note that keeps failing doesn't
+				// keep it going.
+				this.#upkeepMore = more && changed;
+				if (changed && this.#user?.id === user.id) this.requestSync();
+			})
+			.catch((error) => {
+				this.#upkeepMore = false;
+				if (!(error instanceof OfflineError)) console.error('Key upkeep failed', error);
+			})
+			.finally(() => {
+				this.#upkeepAt = Date.now();
+				this.#upkeep = null;
+			});
 	}
 
 	/**
@@ -753,25 +885,56 @@ class SyncEngine {
 	 * session.
 	 */
 	async #ensureServerSession(user: SyncUser) {
-		const response = await fetchOrOffline('/api/user');
-		if (response.ok) {
-			const serverUser = (await response.json()) as { id: string };
-			if (serverUser.id === user.id) return;
-		} else if (response.status !== 401) {
-			throw await toApiError(response);
+		let serverUser = await fetchServerUser();
+		if (serverUser?.id !== user.id) {
+			const session = getUnlockedSession();
+			if (this.#signInRejected || session?.userId !== user.id) {
+				throw new ApiError('Not signed in', 401);
+			}
+			try {
+				await signInUsername(user.username, session.authKey);
+			} catch (error) {
+				if (isUnauthorized(error)) this.#signInRejected = true;
+				throw error;
+			}
+			serverUser = await fetchServerUser();
+			if (serverUser?.id !== user.id) throw new ApiError('Not signed in', 401);
 		}
-
-		const session = getUnlockedSession();
-		if (this.#signInRejected || session?.userId !== user.id) {
-			throw new ApiError('Not signed in', 401);
-		}
-		try {
-			await signInUsername(user.username, session.authKey);
-		} catch (error) {
-			if (isUnauthorized(error)) this.#signInRejected = true;
-			throw error;
-		}
+		await checkKeys(serverUser);
 	}
+}
+
+/** The user the server session belongs to, or null if there's none. */
+async function fetchServerUser() {
+	const response = await fetchOrOffline('/api/user');
+	if (response.ok) return (await response.json()) as { id: string; publicKey: string };
+	if (response.status === 401) return null;
+	throw await toApiError(response);
+}
+
+/**
+ * Thrown when the account's keys were replaced on another device (see `upgradeAccountKeys` in
+ * `../auth/Account.ts`) while this one still has the earlier private key: it can't open what's
+ * sealed with the new one, so it should log in again to get it, before syncing on.
+ */
+export class OutdatedKeysError extends Error {
+	constructor() {
+		super('The account’s keys were replaced on another device');
+	}
+}
+
+/** Checks that the unlocked private key is the account's current one. */
+async function checkKeys(serverUser: { publicKey: string }) {
+	const privateKey = getUnlockedSession()?.privateKey;
+	if (!privateKey) return;
+	let publicKey: Uint8Array;
+	try {
+		publicKey = await publicKeyOf(privateKey);
+	} catch (error) {
+		console.error('The unlocked private key is unusable', error);
+		throw new OutdatedKeysError();
+	}
+	if (publicKey.toBase64() !== serverUser.publicKey) throw new OutdatedKeysError();
 }
 
 export const syncEngine = new SyncEngine();

@@ -10,6 +10,7 @@ import {
 	type McpTagFilter
 } from '#lib/mcp.js';
 import { db } from '../db/index';
+import { hasPublicKey } from '../keys';
 import { mcpAccess, oauthClients, oauthCodes, oauthGrants, oauthTokens, user } from '../db/schema';
 import {
 	forget,
@@ -296,6 +297,9 @@ export function checkAuthorizeRequest(
  * earlier grant for the same client, so reconnecting doesn't pile up grants.
  *
  * @param wrappedKey The user's private key, encrypted by their browser with the grant's secret.
+ * @param publicKey The public key of that private key, which must still be the account's: a
+ *   device with the private key from before another device upgraded the account would make a
+ *   grant that can't open what's sealed to the new one.
  * @param secretHash SHA-256 of that secret, which the browser puts in the code it gives the client.
  * @param access What the user lets the client do, from `parseGrantAccess`.
  * @returns The code's id, or an error.
@@ -304,6 +308,7 @@ export function approve(
 	userId: string,
 	request: AuthorizeRequest,
 	wrappedKey: Uint8Array,
+	publicKey: string,
 	secretHash: string,
 	access: GrantAccess
 ) {
@@ -312,7 +317,8 @@ export function approve(
 	const grantId = randomToken(16);
 	const codeId = randomToken(16);
 	const now = new Date();
-	db.transaction((tx) => {
+	const approved = db.transaction((tx) => {
+		if (!hasPublicKey(tx, userId, publicKey)) return false;
 		tx.delete(oauthGrants)
 			.where(and(eq(oauthGrants.userId, userId), eq(oauthGrants.clientId, request.clientId)))
 			.run();
@@ -339,7 +345,15 @@ export function approve(
 				expiresAt: new Date(now.getTime() + CODE_TTL_MS)
 			})
 			.run();
+		return true;
 	});
+	if (!approved) {
+		return {
+			ok: false as const,
+			description:
+				'Your account’s encryption was upgraded on another device. Log in again, then connect the app.'
+		};
+	}
 	return { ok: true as const, codeId };
 }
 
@@ -560,9 +574,7 @@ export async function authenticate(
 	if (row.grant.tagFilter) {
 		try {
 			const crypto = await loadNoteCrypto();
-			tags = parseMcpTagFilter(
-				crypto.openForUser(new Uint8Array(row.grant.tagFilter), publicKey, privateKey)
-			);
+			tags = parseMcpTagFilter(crypto.openForUser(new Uint8Array(row.grant.tagFilter), privateKey));
 		} catch {
 			tags = null;
 		}

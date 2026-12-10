@@ -15,10 +15,34 @@ async function open(sealed: { privateKey: string; nonce: string }, recoveryKey: 
 	return openWithRecoveryKey(decodeKey(sealed.privateKey), decodeKey(sealed.nonce), encryptionKey);
 }
 
+/** A recovery key as they were made before they were 256 bits: 160 bits, in 8 groups of 4. */
+function legacyRecoveryKey(secret = crypto.getRandomValues(new Uint8Array(20))) {
+	const alphabet = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+	let bits = '';
+	for (const byte of secret) bits += byte.toString(2).padStart(8, '0');
+	const text = bits
+		.match(/.{5}/g)!
+		.map((chunk) => alphabet[parseInt(chunk, 2)])
+		.join('');
+	return { key: text.match(/.{4}/g)!.join('-'), secret };
+}
+
 describe('generateRecoveryKey', () => {
-	it('makes 8 groups of 4 characters that are easy to read back', () => {
+	it('makes 13 groups of 4 characters that are easy to read back', () => {
 		const key = generateRecoveryKey();
-		expect(key).toMatch(/^[0-9A-HJKMNP-TV-Z]{4}(-[0-9A-HJKMNP-TV-Z]{4}){7}$/);
+		expect(key).toMatch(/^[0-9A-HJKMNP-TV-Z]{4}(-[0-9A-HJKMNP-TV-Z]{4}){12}$/);
+	});
+
+	it('holds 256 random bits, so it can’t be guessed even with a quantum computer', () => {
+		expect(parseRecoveryKey(generateRecoveryKey())).toHaveLength(32);
+	});
+
+	it('pads the last character with zeros', () => {
+		// 256 bits leave 1 bit for the last character: it can only be 0 or G (16).
+		const lastCharacters = new Set(Array.from({ length: 64 }, () => generateRecoveryKey().at(-1)));
+		expect([...lastCharacters].every((character) => character === '0' || character === 'G')).toBe(
+			true
+		);
 	});
 
 	it('makes a different one every time', () => {
@@ -27,11 +51,36 @@ describe('generateRecoveryKey', () => {
 });
 
 describe('parseRecoveryKey', () => {
-	it('reads back the 20 random bytes of a key', () => {
+	it('reads back the 32 random bytes of a key', () => {
 		const key = generateRecoveryKey();
 		const secret = parseRecoveryKey(key);
-		expect(secret).toHaveLength(20);
+		expect(secret).toHaveLength(32);
 		expect(parseRecoveryKey(key)).toEqual(secret);
+	});
+
+	it('reads back exactly the bytes that were encoded, also at the edges', () => {
+		for (const fill of [0x00, 0xff, 0x80, 0x01]) {
+			const { key } = legacyRecoveryKey(new Uint8Array(20).fill(fill));
+			expect(parseRecoveryKey(key)).toEqual(new Uint8Array(20).fill(fill));
+		}
+		const key = generateRecoveryKey();
+		const secret = parseRecoveryKey(key)!;
+		// Encoding it again gives the same key, so nothing was lost or added.
+		let bits = '';
+		for (const byte of secret) bits += byte.toString(2).padStart(8, '0');
+		bits = bits.padEnd(260, '0');
+		const alphabet = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+		const text = bits
+			.match(/.{5}/g)!
+			.map((chunk) => alphabet[parseInt(chunk, 2)])
+			.join('');
+		expect(text.match(/.{4}/g)!.join('-')).toBe(key);
+	});
+
+	it('still reads the 160-bit keys made before', () => {
+		const { key, secret } = legacyRecoveryKey();
+		expect(parseRecoveryKey(key)).toEqual(secret);
+		expect(parseRecoveryKey(key.toLowerCase().replace(/-/g, ' '))).toEqual(secret);
 	});
 
 	it('is forgiving about how the key is typed', () => {
@@ -50,10 +99,27 @@ describe('parseRecoveryKey', () => {
 		expect(parseRecoveryKey(key + 'A')).toBeNull();
 		expect(parseRecoveryKey('U' + key.slice(1))).toBeNull();
 		expect(parseRecoveryKey('my old password')).toBeNull();
+		// Between the two lengths, or the legacy length plus one.
+		expect(parseRecoveryKey('A'.repeat(40))).toBeNull();
+		expect(parseRecoveryKey('A'.repeat(33))).toBeNull();
+	});
+
+	it('refuses a last character whose padding isn’t zeros, as that’s a typo', () => {
+		const key = generateRecoveryKey();
+		const withPadding = key.slice(0, -1) + (key.at(-1) === '0' ? '1' : 'H');
+		expect(parseRecoveryKey(withPadding)).toBeNull();
 	});
 });
 
 describe('sealWithRecoveryKey', () => {
+	it('works with 160-bit keys made before, and with every kind of private key', async () => {
+		const { key } = legacyRecoveryKey();
+		for (const length of [32, 33, 65]) {
+			const anyKey = crypto.getRandomValues(new Uint8Array(length));
+			await expect(open(await sealWithRecoveryKey(anyKey, key), key)).resolves.toEqual(anyKey);
+		}
+	});
+
 	it('round-trips with the right recovery key', async () => {
 		const key = generateRecoveryKey();
 		const sealed = await sealWithRecoveryKey(privateKey, key);

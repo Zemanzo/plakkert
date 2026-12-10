@@ -1,4 +1,5 @@
 import { and, eq, gte, max, ne, or } from 'drizzle-orm';
+import { canOpen, noteKeysAtGeneration, sealedNoteKeyInfo } from '#lib/keys.js';
 import { db } from './db/index';
 import { noteHistory, notes, noteVersions, user, userNotes, userSettings } from './db/schema';
 import { keepPreviousVersion } from './history';
@@ -66,6 +67,8 @@ export function selectUserNotes(
 			createdAt: notes.createdAt,
 			updatedAt: notes.updatedAt,
 			deletedAt: notes.deletedAt,
+			/** How often the note's key was rotated; writes must say they used the current key. */
+			keyGeneration: notes.keyGeneration,
 			/** Since when the owner keeps the note's history (see `historySince`), or null. */
 			historySince: noteHistory.enabledAt
 		})
@@ -108,12 +111,111 @@ export async function findOwnedNote(noteId: string, userId: string) {
 }
 
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+type Executor = Pick<typeof db, 'select'>;
+
+const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
+
+/** A user's public keys, which what's sealed for them must open with. */
+export interface UserKeys {
+	publicKey: Uint8Array;
+	/** For accounts from before X-Wing: the X25519 public key they had. */
+	legacyPublicKey: Uint8Array | null;
+}
+
+const decode = (value: string) => new Uint8Array(Buffer.from(value, 'base64'));
+
+/** A user's public keys as stored, decoded. */
+export const toUserKeys = (row: { publicKey: string; legacyPublicKey: string | null }) => ({
+	publicKey: decode(row.publicKey),
+	legacyPublicKey: row.legacyPublicKey ? decode(row.legacyPublicKey) : null
+});
+
+/** A user's public keys, or null if there's no such user. */
+export function findUserKeys(executor: Executor, userId: string): UserKeys | null {
+	const row = executor
+		.select({ publicKey: user.publicKey, legacyPublicKey: user.legacyPublicKey })
+		.from(user)
+		.where(eq(user.id, userId))
+		.get();
+	return row ? toUserKeys(row) : null;
+}
+
+/** Why a sealed note key is refused: 400 when it isn't one, 409 when it's for other keys. */
+export type NoteKeyProblem = { status: 400 | 409; message: string };
+
+/**
+ * Checks a note's key ring as sealed for a user, without opening it: that it is one, that the user
+ * can open it, and that it has as many keys as the note at that key generation. Their key may
+ * have changed, or the note's key been rotated, since the sealer looked: then it's a 409, to look
+ * again.
+ */
+export function noteKeyProblem(
+	noteKey: unknown,
+	recipient: UserKeys,
+	keyGeneration: number
+): NoteKeyProblem | null {
+	if (typeof noteKey !== 'string' || !BASE64.test(noteKey)) {
+		return { status: 400, message: 'noteKey must be base64' };
+	}
+	const info = sealedNoteKeyInfo(decode(noteKey));
+	if (!info) return { status: 400, message: 'noteKey isn’t a sealed note key' };
+	if (!canOpen(info.kind, recipient.publicKey, recipient.legacyPublicKey)) {
+		return { status: 409, message: 'noteKey is sealed for a key the user doesn’t have' };
+	}
+	if (info.keys !== noteKeysAtGeneration(keyGeneration)) {
+		return { status: 409, message: 'The note’s key changed meanwhile' };
+	}
+	return null;
+}
+
+/** Whether a sealed note key was sealed with X25519 alone, which a quantum computer could break. */
+export const isSealedWithX25519 = (noteKey: string) =>
+	sealedNoteKeyInfo(decode(noteKey))?.kind === 'x25519';
+
+/**
+ * Notes that a note's key may have been sealed with X25519, so its owner rotates it. Run it when
+ * storing a sealed key, in the same transaction.
+ */
+export function markKeyExposedIfX25519(
+	executor: Pick<typeof db, 'update'>,
+	noteId: string,
+	noteKey: string
+) {
+	if (!isSealedWithX25519(noteKey)) return;
+	executor.update(notes).set({ keyExposed: true }).where(eq(notes.id, noteId)).run();
+}
+
+/**
+ * Whether a write used the note's current key: it says which key generation it used, which
+ * clients from before key rotation don't, so then it must be the first.
+ */
+export const usesCurrentKey = (keyGeneration: unknown, current: number) =>
+	(keyGeneration ?? 0) === current;
 
 /** The outcome of a write, as an HTTP status, with the stored note where the client needs it. */
 export type WriteResult =
 	| { status: 200; body: Record<string, unknown> }
 	| { status: 409 | 410; note: UserNoteRow }
-	| { status: 400 | 403 | 404 | 413; message: string };
+	| { status: 400 | 403 | 404 | 413; message: string }
+	| { status: 426; message: string; code: 'KEY_GENERATION_REQUIRED' };
+
+/**
+ * The refusal of a write that doesn't say which key generation it used, to a note whose key was
+ * rotated: from an app from before key rotation, e.g. one whose update hasn't loaded yet. It can't
+ * open the rotated key ring, so a 409 with the stored note would only have it send its change
+ * again and again; this is an error it shows, until it has updated.
+ */
+function keyGenerationRequired(
+	keyGeneration: unknown,
+	current: number
+): Extract<WriteResult, { status: 426 }> | null {
+	if (keyGeneration !== undefined || current === 0) return null;
+	return {
+		status: 426,
+		message: 'This note’s encryption was upgraded. Reload the app to update it, then try again.',
+		code: 'KEY_GENERATION_REQUIRED'
+	};
+}
 
 /** Tags are a short encrypted list, so anything much bigger is a mistake or abuse. */
 const MAX_TAGS_BYTES = 64 * 1024;
@@ -148,11 +250,14 @@ export function writeNote(
 	tx: Transaction,
 	userId: string,
 	noteId: string,
-	{ content, noteKey, createdAt, updatedAt }: Record<string, unknown>,
+	{ content, noteKey, createdAt, updatedAt, keyGeneration }: Record<string, unknown>,
 	{ keepPrevious = 'auto' }: { keepPrevious?: 'auto' | 'always' } = {}
 ): WriteResult {
 	if (typeof content !== 'string') return { status: 400, message: 'content is required' };
 	if (!isClientTime(updatedAt)) return { status: 400, message: 'updatedAt is required' };
+	if (keyGeneration !== undefined && !Number.isSafeInteger(keyGeneration)) {
+		return { status: 400, message: 'keyGeneration must be a whole number' };
+	}
 	const updatedAtDate = new Date(updatedAt);
 	const contentBuffer = Buffer.from(content, 'base64');
 
@@ -165,6 +270,13 @@ export function writeNote(
 			return { status: 400, message: 'noteKey is required when creating a note' };
 		}
 		if (!isClientTime(createdAt)) return { status: 400, message: 'createdAt is required' };
+		if (!usesCurrentKey(keyGeneration, 0)) {
+			return { status: 400, message: 'A new note’s key hasn’t been rotated' };
+		}
+		const owner = findUserKeys(tx, userId);
+		if (!owner) return { status: 404, message: 'Not found' };
+		const problem = noteKeyProblem(noteKey, owner, 0);
+		if (problem) return { status: 400, message: problem.message };
 
 		const created = tx
 			.insert(notes)
@@ -174,7 +286,8 @@ export function writeNote(
 				content: contentBuffer,
 				createdAt: new Date(createdAt),
 				updatedAt: updatedAtDate,
-				changedAt: changeStamp()
+				changedAt: changeStamp(),
+				keyExposed: isSealedWithX25519(noteKey)
 			})
 			.returning({ id: notes.id, updatedAt: notes.updatedAt })
 			.get();
@@ -186,6 +299,13 @@ export function writeNote(
 
 	if (userNote.deletedAt) return { status: 410, note: userNote };
 	if (userNote.permissions !== 'edit') return { status: 403, message: 'Forbidden' };
+	const outdated = keyGenerationRequired(keyGeneration, userNote.keyGeneration);
+	if (outdated) return outdated;
+	// Encrypted with a key from before the note's key was rotated: the client takes the note's
+	// current key from the stored note, and sends its change again, encrypted with that.
+	if (!usesCurrentKey(keyGeneration, userNote.keyGeneration)) {
+		return { status: 409, note: userNote };
+	}
 	if (updatedAtDate <= userNote.updatedAt) return { status: 409, note: userNote };
 
 	keepPreviousVersion(tx, userNote, updatedAtDate, keepPrevious);
@@ -209,10 +329,13 @@ export function writeTags(
 	tx: Transaction,
 	userId: string,
 	noteId: string,
-	{ tags, updatedAt }: Record<string, unknown>
+	{ tags, updatedAt, keyGeneration }: Record<string, unknown>
 ): WriteResult {
 	if (typeof tags !== 'string') return { status: 400, message: 'tags is required' };
 	if (!isClientTime(updatedAt)) return { status: 400, message: 'updatedAt is required' };
+	if (keyGeneration !== undefined && !Number.isSafeInteger(keyGeneration)) {
+		return { status: 400, message: 'keyGeneration must be a whole number' };
+	}
 	const tagsBuffer = Buffer.from(tags, 'base64');
 	if (tagsBuffer.length > MAX_TAGS_BYTES) return { status: 413, message: 'Too many tags' };
 	const updatedAtDate = new Date(updatedAt);
@@ -221,12 +344,23 @@ export function writeTags(
 
 	if (!userNote) return { status: 404, message: 'Not found' };
 	if (userNote.deletedAt) return { status: 410, note: userNote };
+	const outdated = keyGenerationRequired(keyGeneration, userNote.keyGeneration);
+	if (outdated) return outdated;
+	if (!usesCurrentKey(keyGeneration, userNote.keyGeneration)) {
+		return { status: 409, note: userNote };
+	}
 	if (userNote.tagsUpdatedAt && updatedAtDate <= userNote.tagsUpdatedAt) {
 		return { status: 409, note: userNote };
 	}
 
 	tx.update(userNotes)
-		.set({ tags: tagsBuffer, tagsUpdatedAt: updatedAtDate, changedAt: changeStamp() })
+		.set({
+			tags: tagsBuffer,
+			tagsUpdatedAt: updatedAtDate,
+			// Checked above to be the note's current one.
+			tagsKeyGeneration: userNote.keyGeneration,
+			changedAt: changeStamp()
+		})
 		.where(and(eq(userNotes.noteId, noteId), eq(userNotes.userId, userId)))
 		.run();
 	return { status: 200, body: { id: noteId, tagsUpdatedAt: updatedAtDate } };
@@ -236,6 +370,7 @@ export function writeTags(
 export function writeResultJson(result: WriteResult) {
 	if (result.status === 200) return result.body;
 	if ('note' in result) return toNoteJson(result.note);
+	if ('code' in result) return { message: result.message, code: result.code };
 	return { message: result.message };
 }
 
@@ -243,24 +378,40 @@ export type SharePermission = 'view' | 'edit';
 
 /**
  * Shares a note with a user, or changes their permission. Check first that the note is the
- * sharer's own, and not deleted. The note key must already be sealed to the recipient's public
- * key, so the server never sees it.
+ * sharer's own, and not deleted. The note's key ring must already be sealed to the recipient's
+ * public key, so the server never sees it: it's checked to be sealed for a key they have, with
+ * the note's current keys. Run it in a transaction.
+ *
+ * @returns Why the key was refused, or null when it's shared.
  */
 export function upsertShare(
-	executor: Pick<typeof db, 'insert'>,
+	tx: Transaction,
 	noteId: string,
 	recipientId: string,
 	noteKey: string,
 	permissions: SharePermission
-) {
-	executor
-		.insert(userNotes)
+): NoteKeyProblem | null {
+	const note = tx
+		.select({ keyGeneration: notes.keyGeneration })
+		.from(notes)
+		.where(eq(notes.id, noteId))
+		.get();
+	const recipient = findUserKeys(tx, recipientId);
+	if (!note || !recipient) return { status: 400, message: 'There’s no such note or user' };
+	const problem = noteKeyProblem(noteKey, recipient, note.keyGeneration);
+	if (problem) return problem;
+
+	tx.insert(userNotes)
 		.values({ userId: recipientId, noteId, noteKey, permissions, changedAt: changeStamp() })
 		.onConflictDoUpdate({
 			target: [userNotes.userId, userNotes.noteId],
 			set: { noteKey, permissions, changedAt: changeStamp() }
 		})
 		.run();
+	// Sealed for someone who hasn't upgraded to X-Wing yet: the note's key is rotated once they
+	// have.
+	markKeyExposedIfX25519(tx, noteId, noteKey);
+	return null;
 }
 
 /** Takes a user's access to a note away. Check first that the caller may. */

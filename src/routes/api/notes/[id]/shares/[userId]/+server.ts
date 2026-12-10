@@ -15,7 +15,8 @@ const PERMISSIONS: SharePermission[] = ['view', 'edit'];
 /**
  * Shares the note with a user, or changes their permissions. Only the owner
  * can do this. The note key must already be encrypted with the recipient's
- * public key, so the server never sees it.
+ * public key, so the server never sees it. A 409 means their key, or the
+ * note's, changed meanwhile: look them up again, and seal it again.
  */
 export const PUT: RequestHandler = async ({ locals, params, request }) => {
 	if (!locals.user) throw error(401, 'Unauthorized');
@@ -40,7 +41,15 @@ export const PUT: RequestHandler = async ({ locals, params, request }) => {
 	const [recipient] = await db.select({ id: user.id }).from(user).where(eq(user.id, params.userId));
 	if (!recipient) throw error(404, 'User not found');
 
-	upsertShare(db, params.id, recipient.id, noteKey, permissions as SharePermission);
+	const problem = db.transaction((tx) =>
+		upsertShare(tx, params.id, recipient.id, noteKey, permissions as SharePermission)
+	);
+	if (problem) {
+		return Response.json(
+			{ message: problem.message, code: problem.status === 409 ? 'KEY_CHANGED' : 'BAD_KEY' },
+			{ status: problem.status }
+		);
+	}
 
 	return new Response(null, { status: 204 });
 };
