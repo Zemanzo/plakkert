@@ -91,8 +91,9 @@ export class NoteStore {
 	#user: RuntimeUser;
 	// Plain caches that are never rendered, so they don't need to be reactive. They make sure only
 	// notes and tags that actually changed are decrypted again.
+	/** Opened note key rings, by note, with the sealed ring they were opened from. */
 	// eslint-disable-next-line svelte/prefer-svelte-reactivity
-	#noteKeys = new Map<string, Uint8Array>();
+	#noteKeys = new Map<string, { encryptedKey: Uint8Array; noteKey: Uint8Array }>();
 	// eslint-disable-next-line svelte/prefer-svelte-reactivity
 	#notes = new Map<string, { updatedAt: number; note: Note; normalizedText: string }>();
 	// eslint-disable-next-line svelte/prefer-svelte-reactivity
@@ -182,8 +183,13 @@ export class NoteStore {
 		let note: Note;
 		let normalizedText: string;
 		try {
-			noteKey = this.#noteKeys.get(id) ?? (await this.#decryptNoteKey(row));
-			this.#noteKeys.set(id, noteKey);
+			// Sealed again, e.g. after the key was rotated: then it's opened again too.
+			const cachedKey = this.#noteKeys.get(id);
+			noteKey =
+				cachedKey && sameBytes(cachedKey.encryptedKey, row.encryptedKey)
+					? cachedKey.noteKey
+					: await decryptNoteKey(row.encryptedKey, this.#user.decodedPrivateKey);
+			this.#noteKeys.set(id, { encryptedKey: row.encryptedKey, noteKey });
 
 			const updatedAt = row.note.updatedAt.getTime();
 			const cached = this.#notes.get(id);
@@ -241,13 +247,5 @@ export class NoteStore {
 		};
 		this.#entries.set(id, entry);
 		return entry;
-	}
-
-	#decryptNoteKey(row: EncryptedRow) {
-		return decryptNoteKey(
-			row.encryptedKey,
-			this.#user.publicKeyUint8,
-			this.#user.decodedPrivateKey
-		);
 	}
 }

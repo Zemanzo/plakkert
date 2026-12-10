@@ -9,7 +9,9 @@ import {
 	LEGACY_KDF_ITERATIONS
 } from '../cryptography/PrivateKey';
 import type { BackupManifest } from '#lib/backup.js';
-import { generateUserKeys, publicKeyOf } from '../serialization/Serialize';
+import { isX25519PrivateKey, loadKeys, sameBytes } from '#lib/keys.js';
+import { generateRecoveryKey, sealWithRecoveryKey } from '../cryptography/RecoveryKey';
+import { generateUserKeys } from '../serialization/Serialize';
 import { defaultPreferences } from '../settings/Preferences';
 import { ApiError, OfflineError } from '../Api';
 import { syncEngine } from '../sync/Sync.svelte';
@@ -17,19 +19,23 @@ import { localUser } from '../User.svelte';
 import {
 	changePassword,
 	changePasswordAndKey,
+	fetchRecoveryKeyCreatedAt,
 	fetchServerUser,
 	signInUsername,
 	signOut,
 	signUpEmail,
 	TwoFactorRequiredError,
+	upgradeKeyPair,
 	verifyBackupCode,
 	verifyTotp,
 	type ServerUser
 } from './AuthApi';
 import {
 	clearUnlockedSession,
+	getPendingRecoveryKey,
 	getUnlockedSession,
 	setLastUsername,
+	setPendingRecoveryKey,
 	storeUnlockedSession,
 	updateSessionAuthKey
 } from './Session';
@@ -153,6 +159,7 @@ async function upgradePrivateKeyEncryption(
 		await changePasswordAndKey({
 			currentAuthKey: authKey,
 			newAuthKey: authKey,
+			publicKey: user.publicKey,
 			privateKey: encodeKey(encryptedKey),
 			salt: encodeKey(salt),
 			nonce: encodeKey(nonce),
@@ -174,6 +181,161 @@ async function upgradePrivateKeyEncryption(
 	await db.users.put(upgradedUser);
 	return upgradedUser;
 }
+
+/** What the user should know after their keys were upgraded to X-Wing while logging in. */
+export interface KeyUpgradeNotice {
+	/** A new recovery key that replaced theirs, to show them, or null if they have none. */
+	recoveryKey: string | null;
+	/** How many MCP apps were disconnected, which they have to connect again; null if unknown. */
+	appsDisconnected: number | null;
+}
+
+/**
+ * Set when the account's keys were upgraded at login without a new recovery key. A new recovery
+ * key is kept with `setPendingRecoveryKey` instead, so a reload doesn't lose it.
+ */
+let keyUpgradeNotice: KeyUpgradeNotice | null = null;
+
+/**
+ * What to tell the user about the upgrade of their keys at login. A new recovery key is told until
+ * the user says they saved it ({@link confirmRecoveryKeySaved}), also after a reload; the rest once.
+ */
+export function takeKeyUpgradeNotice(): KeyUpgradeNotice | null {
+	const pending = getPendingRecoveryKey();
+	if (pending && !pending.unconfirmed) {
+		return { recoveryKey: pending.recoveryKey, appsDisconnected: pending.appsDisconnected };
+	}
+	const notice = keyUpgradeNotice;
+	keyUpgradeNotice = null;
+	return notice;
+}
+
+/** The user saved the new recovery key that {@link takeKeyUpgradeNotice} told: it's forgotten. */
+export function confirmRecoveryKeySaved() {
+	setPendingRecoveryKey(null);
+}
+
+/**
+ * Confirms a new recovery key that wasn't known to be taken (see `PendingRecoveryKey`), now that
+ * the server's keys are known: shown if the account has the keys it unlocks, forgotten if not.
+ */
+function settlePendingRecoveryKey(serverPublicKey: string) {
+	const pending = getPendingRecoveryKey();
+	if (!pending?.unconfirmed) return;
+	setPendingRecoveryKey(
+		pending.publicKey === serverPublicKey ? { ...pending, unconfirmed: false } : null
+	);
+}
+
+/**
+ * Takes the keys another device upgraded the account to, which the password decrypts, unless that
+ * device changed the password too.
+ */
+async function takeServerKeys(password: string) {
+	const user = await storeServerUser(await fetchServerUser());
+	settlePendingRecoveryKey(user.publicKey);
+	try {
+		return { user, privateKey: await decryptWithPassword(user, password) };
+	} catch (error) {
+		throw new Error('Your password was changed on another device. Log in with your new password.', {
+			cause: error
+		});
+	}
+}
+
+/**
+ * Upgrades an account from before X-Wing to an X-Wing key pair, which keeps its X25519 private
+ * key to open what's still sealed to it (see `../keys/KeyUpkeep.ts`). The new private key is
+ * encrypted with the password, and with a new recovery key if the user has one, as the old one
+ * only unlocks the old private key: it's shown to the user after logging in.
+ *
+ * Not fatal: if it fails, the old keys still work, and it's tried again on the next login. If
+ * another device upgraded the account meanwhile, that device's keys are taken. If it isn't known
+ * whether it went through, e.g. when the response got lost, the server is asked: the new recovery
+ * key mustn't get lost if the server took it, as the old one no longer works then.
+ */
+async function upgradeAccountKeys(
+	user: User,
+	privateKey: Uint8Array,
+	password: string,
+	authKey: string
+): Promise<{ user: User; privateKey: Uint8Array }> {
+	const upgraded = (await loadKeys()).upgradeKeyPair(privateKey);
+	const publicKey = encodeKey(upgraded.publicKey);
+	let sent = false;
+	try {
+		const [encrypted, recoveryKeyCreatedAt] = await Promise.all([
+			encryptPrivateKey(upgraded.privateKey, password),
+			fetchRecoveryKeyCreatedAt()
+		]);
+		const recoveryKey = recoveryKeyCreatedAt === null ? null : generateRecoveryKey();
+		const sealedRecoveryKey =
+			recoveryKey === null ? null : await sealWithRecoveryKey(upgraded.privateKey, recoveryKey);
+		// Kept before it's sent, in case the response, or this page, gets lost on the way.
+		if (recoveryKey) {
+			setPendingRecoveryKey({ recoveryKey, appsDisconnected: null, publicKey, unconfirmed: true });
+		}
+		sent = true;
+		const { appsDisconnected } = await upgradeKeyPair({
+			currentAuthKey: authKey,
+			publicKey,
+			legacyPublicKey: encodeKey(upgraded.legacyPublicKey),
+			privateKey: encodeKey(encrypted.encryptedKey),
+			salt: encodeKey(encrypted.salt),
+			nonce: encodeKey(encrypted.nonce),
+			kdfIterations: encrypted.iterations,
+			recoveryKey: sealedRecoveryKey
+		});
+
+		const upgradedUser: User = {
+			...user,
+			publicKey,
+			privateKey: encrypted.encryptedKey,
+			salt: encrypted.salt,
+			nonce: encrypted.nonce,
+			kdfIterations: encrypted.iterations
+		};
+		await db.users.put(upgradedUser);
+		if (recoveryKey) {
+			setPendingRecoveryKey({ recoveryKey, appsDisconnected, publicKey });
+		} else {
+			keyUpgradeNotice = { recoveryKey: null, appsDisconnected };
+		}
+		return { user: upgradedUser, privateKey: upgraded.privateKey };
+	} catch (error) {
+		if (error instanceof ApiError && error.code === 'KEYS_CHANGED') {
+			// Upgraded on another device: its keys are on the server now.
+			return takeServerKeys(password);
+		}
+		if (sent && !(error instanceof ApiError && error.status < 500)) {
+			// It may have gone through, with only the response lost.
+			let current: ServerUser;
+			try {
+				current = await fetchServerUser();
+			} catch (fetchError) {
+				// Still unknown: the new recovery key stays unconfirmed, for the next login to settle.
+				console.warn('Could not tell whether the keys were upgraded', error, fetchError);
+				return { user, privateKey };
+			}
+			settlePendingRecoveryKey(current.publicKey);
+			if (current.publicKey === publicKey) {
+				// It went through. Its MCP grants went too, but how many isn't known anymore.
+				if (!getPendingRecoveryKey()) {
+					keyUpgradeNotice = { recoveryKey: null, appsDisconnected: null };
+				}
+				return { user: await storeServerUser(current), privateKey: upgraded.privateKey };
+			}
+			if (current.publicKey !== user.publicKey) return takeServerKeys(password);
+		} else {
+			settlePendingRecoveryKey(user.publicKey);
+		}
+		console.warn('Could not upgrade the keys to X-Wing', error);
+		return { user, privateKey };
+	}
+}
+
+const decryptWithPassword = (user: User, password: string) =>
+	decryptPrivateKey(user.privateKey, password, user.salt, user.nonce, kdfIterationsOf(user));
 
 /**
  * Logs in with the server and unlocks the private key. Falls back to unlocking
@@ -237,17 +399,19 @@ export async function loginWithCode(
 	return unlockFromServer(password, await deriveAuthKey(password, username));
 }
 
-/** Once signed in: decrypts the server's copy of the private key, and unlocks this device. */
+/**
+ * Once signed in: decrypts the server's copy of the private key, and unlocks this device. An
+ * account from before X-Wing is upgraded to it now, while the password is at hand.
+ */
 async function unlockFromServer(password: string, authKey: string) {
 	let user = await storeServerUser(await fetchServerUser());
-	const privateKey = await decryptPrivateKey(
-		user.privateKey,
-		password,
-		user.salt,
-		user.nonce,
-		kdfIterationsOf(user)
-	);
-	if (kdfIterationsOf(user) < KDF_ITERATIONS) {
+	let privateKey: Uint8Array = await decryptWithPassword(user, password);
+	// From an upgrade on an earlier login in this tab that wasn't known to have gone through.
+	settlePendingRecoveryKey(user.publicKey);
+	if (isX25519PrivateKey(privateKey)) {
+		// Encrypted with the current key derivation settings too.
+		({ user, privateKey } = await upgradeAccountKeys(user, privateKey, password, authKey));
+	} else if (kdfIterationsOf(user) < KDF_ITERATIONS) {
 		user = await upgradePrivateKeyEncryption(user, privateKey, password, authKey);
 	}
 
@@ -267,7 +431,9 @@ export async function register(rawUsername: string, password: string, inviteCode
 /**
  * Creates a new account from a backup, with the backup's key pair, so its notes can be restored
  * into it (see `restoreBackup` in `../backup/Backup`). The password must be the one the backup
- * was made with, as its private key is encrypted with it.
+ * was made with, as its private key is encrypted with it. A backup of an account from before
+ * X-Wing makes an account with an X-Wing key pair, which keeps the backup's X25519 key to open
+ * what the backup has.
  */
 export async function registerFromBackup(
 	rawUsername: string,
@@ -288,18 +454,32 @@ export async function registerFromBackup(
 	} catch {
 		throw new WrongPasswordError('That isn’t the password this backup was made with.');
 	}
+	const keys = await loadKeys();
 	const publicKey = decodeKey(backupUser.publicKey);
-	if (encodeKey(await publicKeyOf(privateKey)) !== encodeKey(publicKey)) {
+	let derived: Uint8Array | null = null;
+	try {
+		derived = keys.publicKeyOf(privateKey);
+	} catch {
+		// Handled below.
+	}
+	if (!derived || !sameBytes(derived, publicKey)) {
 		throw new Error('This backup is damaged: its keys don’t belong together.');
 	}
-	return createAccount(rawUsername, password, inviteCode, { publicKey, privateKey });
+	if (isX25519PrivateKey(privateKey)) {
+		return createAccount(rawUsername, password, inviteCode, keys.upgradeKeyPair(privateKey));
+	}
+	return createAccount(rawUsername, password, inviteCode, {
+		publicKey,
+		privateKey,
+		legacyPublicKey: keys.x25519PublicKeyOf(privateKey)
+	});
 }
 
 async function createAccount(
 	rawUsername: string,
 	password: string,
 	inviteCode: string | undefined,
-	keys: { publicKey: Uint8Array; privateKey: Uint8Array }
+	keys: { publicKey: Uint8Array; privateKey: Uint8Array; legacyPublicKey?: Uint8Array | null }
 ) {
 	const username = normalizeUsername(rawUsername);
 	const [{ encryptedKey, salt, nonce, iterations }, authKey] = await Promise.all([
@@ -325,6 +505,7 @@ async function createAccount(
 			username,
 			password: authKey,
 			publicKey,
+			...(keys.legacyPublicKey && { legacyPublicKey: encodeKey(keys.legacyPublicKey) }),
 			privateKey: encodeKey(encryptedKey),
 			salt: encodeKey(salt),
 			nonce: encodeKey(nonce),
@@ -387,6 +568,9 @@ export async function changeAccountPassword(currentPassword: string, newPassword
 		await changePasswordAndKey({
 			currentAuthKey,
 			newAuthKey,
+			// Checked by the server: if another device upgraded the keys meanwhile, this would
+			// replace the new private key with the one decrypted above.
+			publicKey: user.publicKey,
 			privateKey: encodeKey(encrypted.encryptedKey),
 			salt: encodeKey(encrypted.salt),
 			nonce: encodeKey(encrypted.nonce),
@@ -395,6 +579,12 @@ export async function changeAccountPassword(currentPassword: string, newPassword
 	} catch (error) {
 		if (error instanceof ApiError && error.code === 'INVALID_PASSWORD') {
 			throw new WrongPasswordError('The current password is wrong.');
+		}
+		if (error instanceof ApiError && error.code === 'KEYS_CHANGED') {
+			throw new Error(
+				'Your account’s encryption was upgraded on another device meanwhile. Try again.',
+				{ cause: error }
+			);
 		}
 		throw error;
 	}

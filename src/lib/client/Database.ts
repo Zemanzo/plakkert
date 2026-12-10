@@ -70,6 +70,11 @@ export interface NoteKey {
 	tagsUpdatedAt?: Date;
 	/** 1 when the tags changed locally and haven't been sent to the server yet. */
 	tagsDirty?: 0 | 1;
+	/**
+	 * How often the note's key was rotated, as the server said along with `encryptedKey`. Writes
+	 * say it, so the server can tell they used the current key. Missing for older records: 0.
+	 */
+	keyGeneration?: number;
 }
 
 export type NotePermission = 'view' | 'edit';

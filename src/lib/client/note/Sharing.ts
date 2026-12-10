@@ -1,7 +1,8 @@
 import { ApiError, OfflineError, request } from '../Api';
 import type { NotePermission } from '../Database';
 import { decodeKey } from '../cryptography/PrivateKey';
-import { sealNoteKey } from '../serialization/Serialize';
+import { getUnlockedSession } from '../auth/Session';
+import { decryptNoteKey, sealNoteKey } from '../serialization/Serialize';
 import { forgetNote, syncEngine } from '../sync/Sync.svelte';
 
 // Sharing changes who has access on the server, so unlike editing notes, it needs a connection.
@@ -43,18 +44,16 @@ export async function shareNote(
 	username: string,
 	permissions: NotePermission
 ) {
-	let recipient: { id: string; publicKey: string };
-	try {
-		const response = await request(`/api/users/${encodeURIComponent(username.trim())}`);
-		recipient = await response.json();
-	} catch (error) {
-		throw toSharingError(error, `There is no user called "${username.trim()}".`);
-	}
-
-	const encryptedKey = await sealNoteKey(noteKey, decodeKey(recipient.publicKey));
-	try {
-		// A note that was created offline has to reach the server before it can be shared.
-		await syncEngine.syncNow();
+	const findRecipient = async () => {
+		try {
+			const response = await request(`/api/users/${encodeURIComponent(username.trim())}`);
+			return (await response.json()) as { id: string; publicKey: string };
+		} catch (error) {
+			throw toSharingError(error, `There is no user called "${username.trim()}".`);
+		}
+	};
+	const share = async (recipient: { id: string; publicKey: string }, ring: Uint8Array) => {
+		const encryptedKey = await sealNoteKey(ring, decodeKey(recipient.publicKey));
 		await request(
 			`/api/notes/${encodeURIComponent(noteId)}/shares/${encodeURIComponent(recipient.id)}`,
 			{
@@ -63,9 +62,32 @@ export async function shareNote(
 				body: JSON.stringify({ noteKey: encryptedKey.toBase64(), permissions })
 			}
 		);
+	};
+
+	const recipient = await findRecipient();
+	try {
+		// A note that was created offline has to reach the server before it can be shared.
+		await syncEngine.syncNow();
+		try {
+			await share(recipient, noteKey);
+		} catch (error) {
+			if (!(error instanceof ApiError && error.code === 'KEY_CHANGED')) throw error;
+			// The note's key was rotated, or the recipient's keys were replaced, since: once more,
+			// with both as they are now.
+			await share(await findRecipient(), await currentNoteKey(noteId));
+		}
 	} catch (error) {
 		throw toSharingError(error);
 	}
+}
+
+/** The note's key ring as the server has it now, e.g. after it was rotated on another device. */
+async function currentNoteKey(noteId: string) {
+	const privateKey = getUnlockedSession()?.privateKey;
+	if (!privateKey) throw new Error('Unlock the app to share this note.');
+	const response = await request(`/api/notes/${encodeURIComponent(noteId)}`);
+	const { noteKey } = (await response.json()) as { noteKey: string };
+	return decryptNoteKey(Uint8Array.fromBase64(noteKey), privateKey);
 }
 
 /** Stops sharing a note with a user. */

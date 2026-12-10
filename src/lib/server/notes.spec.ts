@@ -1,5 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { isClientTime, MAX_CLOCK_AHEAD_MS } from './notes';
+
+// notes.ts opens the database: an empty one in memory, not the one on disk.
+vi.mock('$app/env', () => ({ building: true }));
+vi.mock('$app/env/private', () => ({ DATABASE_URL: ':memory:' }));
 
 describe('isClientTime', () => {
 	const now = Date.UTC(2026, 10, 21);

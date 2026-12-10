@@ -5,6 +5,7 @@ describe('parsePasswordChange', () => {
 	const valid = {
 		currentAuthKey: 'b2xkIGF1dGgga2V5IG9mIDMyIGJ5dGVzIGxvbmcuLi4=',
 		newAuthKey: 'bmV3IGF1dGgga2V5IG9mIDMyIGJ5dGVzIGxvbmcuLi4=',
+		publicKey: Buffer.from(new Uint8Array(32).fill(7)).toString('base64'),
 		privateKey: 'ZW5jcnlwdGVkIHByaXZhdGUga2V5',
 		salt: 'c2FsdHNhbHRzYWx0c2FsdA==',
 		nonce: 'bm9uY2Vub25jZW5v',
@@ -16,7 +17,15 @@ describe('parsePasswordChange', () => {
 	});
 
 	it('leaves out anything else that was sent', () => {
-		expect(parsePasswordChange({ ...valid, publicKey: 'abc', username: 'other' })).toEqual(valid);
+		expect(parsePasswordChange({ ...valid, userId: 'abc', username: 'other' })).toEqual(valid);
+	});
+
+	it('requires the public key of the private key, which the server checks is the account’s', () => {
+		expect(parsePasswordChange({ ...valid, publicKey: undefined })).toHaveProperty('problem');
+		expect(parsePasswordChange({ ...valid, publicKey: 'abc' })).toHaveProperty('problem');
+		expect(
+			parsePasswordChange({ ...valid, publicKey: Buffer.alloc(33).toString('base64') })
+		).toHaveProperty('problem');
 	});
 
 	it('requires both auth keys', () => {

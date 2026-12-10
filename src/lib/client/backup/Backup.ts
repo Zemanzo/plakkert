@@ -43,7 +43,15 @@ export function readBackupManifest(zip: Uint8Array): BackupManifest {
 	if (manifest.format !== BACKUP_FORMAT || !manifest.user) {
 		throw new BackupFileError('This isn’t a Plakkert backup.');
 	}
-	if (manifest.version !== BACKUP_VERSION) {
+	// Version 1 is from before X-Wing; the server fills in what it didn't have.
+	if (
+		typeof manifest.version !== 'number' ||
+		!Number.isInteger(manifest.version) ||
+		manifest.version < 1
+	) {
+		throw new BackupFileError('This isn’t a Plakkert backup.');
+	}
+	if (manifest.version > BACKUP_VERSION) {
 		throw new BackupFileError('This backup was made by a newer version of Plakkert.');
 	}
 	return manifest as BackupManifest;

@@ -3,7 +3,11 @@
 
 /** What `manifest.json` in a backup says it is. */
 export const BACKUP_FORMAT = 'plakkert-backup';
-export const BACKUP_VERSION = 1;
+/**
+ * 2: with X-Wing keys and key generations (see `#lib/keys.js`). Backups of version 1, from
+ * before, are still restored.
+ */
+export const BACKUP_VERSION = 2;
 
 /** The files in a backup, one per table, like the server's database. */
 export const BACKUP_FILES = {
@@ -32,6 +36,8 @@ export interface BackupUser {
 	id: string;
 	username: string;
 	publicKey: string;
+	/** For accounts from before X-Wing: the X25519 public key they had. Since version 2. */
+	legacyPublicKey?: string | null;
 	privateKey: string;
 	salt: string;
 	nonce: string;
