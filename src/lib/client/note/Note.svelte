@@ -673,6 +673,7 @@
 
 	.edited {
 		min-width: 0;
+		margin-right: var(--spacing-sm);
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
