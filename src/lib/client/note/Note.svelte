@@ -79,7 +79,11 @@
 	const isHidden = $derived(hidden(entry.tags));
 	const hiddenMessage = $derived(entry.hiddenMessage);
 	const showsHidden = $derived(isHidden && !isFocused);
-	const { hideTagsOfHiddenNotes: hideTags, moveCheckedItemsDown } = preferencesOf(user);
+	const {
+		hideTagsOfHiddenNotes: hideTags,
+		moveCheckedItemsDown,
+		showFormattingBar
+	} = preferencesOf(user);
 	const shownTags = $derived(showsHidden && hideTags ? [] : tagNames);
 	const allTags = $derived(store.tags.map((tag) => tag.name));
 	const keepsHistory = $derived(store.keepsHistory(note));
@@ -459,7 +463,7 @@
 			</div>
 		{/if}
 		{#if isFocused}
-			{#if canEdit}
+			{#if canEdit && showFormattingBar}
 				<FormattingBar {editor} />
 			{/if}
 			<NoteOptions

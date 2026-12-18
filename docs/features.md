@@ -77,7 +77,7 @@ the browser, so it also works offline.
 
 Ten note colors, and headings, bold, italics, underline, strikethrough, links, lists, checklists,
 quotes, inline code and code blocks: with the buttons below an open note (on touch screens, while
-typing), Markdown, or keyboard shortcuts. Changes can be undone and redone with the buttons above
+typing; they can be turned off in the settings), Markdown, or keyboard shortcuts. Changes can be undone and redone with the buttons above
 it, until the note is closed.
 
 ## Accounts

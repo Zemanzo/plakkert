@@ -10,7 +10,8 @@ import {
 	share,
 	syncNow,
 	test,
-	uniqueName
+	uniqueName,
+	url
 } from './helpers';
 
 const PHONE = { hasTouch: true, isMobile: true, viewport: { width: 390, height: 760 } };
@@ -91,6 +92,30 @@ test('formatting with buttons', async ({ app }) => {
 		await expect(editor(page).locator('a')).toHaveCount(0);
 		await expect(editor(page)).toHaveText('Some text');
 	});
+});
+
+test('the formatting buttons can be turned off in the settings', async ({ app }) => {
+	const { page } = await app.register(uniqueName('noformat'));
+	await newNote(page, 'Plain');
+	const toolbar = openedNote(page).getByRole('toolbar', { name: 'Formatting' });
+	await openNote(page, 'Plain');
+	await expect(toolbar).toBeVisible();
+	await closeNote(page);
+
+	await page.goto(url('/settings'));
+	await page.getByLabel('Show formatting buttons').setChecked(false);
+	await page.getByRole('button', { name: 'Save Changes' }).click();
+	await expect(page.getByText('All changes saved.')).toBeVisible();
+
+	await page.goto(url('/'));
+	await openNote(page, 'Plain');
+	await expect(button(page, 'Undo')).toBeVisible();
+	await expect(toolbar).toHaveCount(0);
+	// Markdown still formats.
+	await editor(page).click();
+	await page.keyboard.press('Control+End');
+	await page.keyboard.type(' **bold** ');
+	await expect(editor(page).locator('strong')).toHaveText('bold');
 });
 
 test('on a phone, formatting only shows while typing, and keeps the keyboard', async ({ app }) => {
