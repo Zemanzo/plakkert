@@ -189,6 +189,21 @@
 							bind:checked={settings.moveCheckedItemsDown}
 						/>
 					</div>
+					<div class="preferenceItem">
+						<div>
+							<label for="pref-formattingBar">Show formatting buttons</label>
+							<p>
+								Show buttons for bold, lists, links and more below an open note. Markdown and
+								keyboard shortcuts work either way.
+							</p>
+						</div>
+						<input
+							id="pref-formattingBar"
+							class="themedCheckbox"
+							type="checkbox"
+							bind:checked={settings.showFormattingBar}
+						/>
+					</div>
 				</div>
 				<div class="preferencesList">
 					<h2>Security</h2>

@@ -9,6 +9,8 @@ export interface Preferences {
 	hideTagsOfHiddenNotes: boolean;
 	/** Moves checklist items to the bottom of their list when they're checked. */
 	moveCheckedItemsDown: boolean;
+	/** Shows the row of formatting buttons below an open note. Markdown and shortcuts work either way. */
+	showFormattingBar: boolean;
 	/** Stays logged in after closing the app, rather than only while it's open. See `Session.ts`. */
 	stayLoggedIn: boolean;
 }
@@ -19,6 +21,7 @@ export const defaultPreferences = {
 	tallLongNotes: true,
 	hideTagsOfHiddenNotes: false,
 	moveCheckedItemsDown: false,
+	showFormattingBar: true,
 	stayLoggedIn: false
 } as const satisfies Preferences;
 
