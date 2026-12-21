@@ -292,14 +292,14 @@ importers:
         specifier: ^1.65.2
         version: 1.65.2
       prettier:
-        specifier: ^3.10.2
-        version: 3.10.2
+        specifier: ^3.10.3
+        version: 3.10.3
       prettier-plugin-svelte:
         specifier: ^4.2.0
-        version: 4.2.0(prettier@3.10.2)(svelte@5.60.2(@typescript-eslint/types@8.75.0))
+        version: 4.2.0(prettier@3.10.3)(svelte@5.60.2(@typescript-eslint/types@8.75.0))
       prettier-plugin-tailwindcss:
         specifier: ^0.8.1
-        version: 0.8.1(prettier-plugin-svelte@4.2.0(prettier@3.10.2)(svelte@5.60.2(@typescript-eslint/types@8.75.0)))(prettier@3.10.2)
+        version: 0.8.1(prettier-plugin-svelte@4.2.0(prettier@3.10.3)(svelte@5.60.2(@typescript-eslint/types@8.75.0)))(prettier@3.10.3)
       sass-embedded:
         specifier: ^1.108.2
         version: 1.108.2
@@ -2980,8 +2980,8 @@ packages:
       prettier-plugin-svelte:
         optional: true
 
-  prettier@3.10.2:
-    resolution: {integrity: sha512-VQGIFOC0JNYLvfT57+Tre9wvgpc1Njx0JcnTDwRD6IFQGPTfPMghvi2A7gSwa/I0emKTK4KpBIN4mWYHyCDNDQ==}
+  prettier@3.10.3:
+    resolution: {integrity: sha512-BTnIlluKDaNehpeqxmLdnGWzqQymkp9A7bk0oPcKBeXaTGreVa0Kc/Wmu/T1baKNCbxvDPBVCaRP4ZGCfL16QA==}
     engines: {node: '>=14'}
     hasBin: true
 
@@ -4892,7 +4892,7 @@ snapshots:
       get-tsconfig: 4.14.3
       jiti: 2.7.0
       open: 11.0.4
-      prettier: 3.10.2
+      prettier: 3.10.3
       prompts: 2.4.2
       semver: 7.8.5
       yocto-spinner: 1.2.2
@@ -5853,18 +5853,18 @@ snapshots:
 
   prelude-ls@1.2.1: {}
 
-  prettier-plugin-svelte@4.2.0(prettier@3.10.2)(svelte@5.60.2(@typescript-eslint/types@8.75.0)):
+  prettier-plugin-svelte@4.2.0(prettier@3.10.3)(svelte@5.60.2(@typescript-eslint/types@8.75.0)):
     dependencies:
-      prettier: 3.10.2
+      prettier: 3.10.3
       svelte: 5.60.2(@typescript-eslint/types@8.75.0)
 
-  prettier-plugin-tailwindcss@0.8.1(prettier-plugin-svelte@4.2.0(prettier@3.10.2)(svelte@5.60.2(@typescript-eslint/types@8.75.0)))(prettier@3.10.2):
+  prettier-plugin-tailwindcss@0.8.1(prettier-plugin-svelte@4.2.0(prettier@3.10.3)(svelte@5.60.2(@typescript-eslint/types@8.75.0)))(prettier@3.10.3):
     dependencies:
-      prettier: 3.10.2
+      prettier: 3.10.3
     optionalDependencies:
-      prettier-plugin-svelte: 4.2.0(prettier@3.10.2)(svelte@5.60.2(@typescript-eslint/types@8.75.0))
+      prettier-plugin-svelte: 4.2.0(prettier@3.10.3)(svelte@5.60.2(@typescript-eslint/types@8.75.0))
 
-  prettier@3.10.2: {}
+  prettier@3.10.3: {}
 
   prompts@2.4.2:
     dependencies:
