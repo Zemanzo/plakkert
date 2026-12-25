@@ -40,6 +40,8 @@
 	let code = $state('');
 	let busy = $state(false);
 	let problem = $state<string | null>(null);
+	/** Whether what this step shows, the key or the backup codes, was copied. */
+	let copied = $state(false);
 
 	onMount(async () => {
 		try {
@@ -54,6 +56,7 @@
 		step = { name: 'password' };
 		password = code = '';
 		problem = null;
+		copied = false;
 		open = true;
 	}
 
@@ -116,12 +119,24 @@
 		run(async () => {
 			await confirmTwoFactor(code);
 			enabled = true;
+			copied = false;
 			step = { name: 'codes', codes: backupCodes };
 		});
 	}
 
 	/** The secret in groups of 4, as most apps take it with or without spaces. */
 	const grouped = (secret: string) => secret.match(/.{1,4}/g)?.join(' ') ?? secret;
+
+	async function copy(text: string) {
+		problem = null;
+		try {
+			await navigator.clipboard.writeText(text);
+			copied = true;
+		} catch (error) {
+			console.warn('Could not copy', error);
+			problem = 'It couldn’t be copied. Select it and copy it yourself.';
+		}
+	}
 
 	function downloadCodes(codes: string[]) {
 		const text = [
@@ -246,9 +261,21 @@
 					{@html step.qr}
 				</div>
 				<p>Or type in this key instead:</p>
-				<output class="secret" aria-label="Key for your authenticator app">
-					{grouped(step.secret)}
-				</output>
+				<div class="key">
+					<output class="secret" aria-label="Key for your authenticator app">
+						{grouped(step.secret)}
+					</output>
+					<Button
+						type="button"
+						class="sm"
+						--bg="var(--color-input-background)"
+						--text="var(--color-text-primary)"
+						aria-label={copied ? 'Copied' : 'Copy key'}
+						onclick={() => step.name === 'setup' && copy(step.secret)}
+					>
+						{copied ? 'Copied' : 'Copy'}
+					</Button>
+				</div>
 				<div class="field">
 					<label for="{id}-code">Then enter the code it shows</label>
 					<input
@@ -289,7 +316,20 @@
 					<li>{backupCode}</li>
 				{/each}
 			</ul>
+			{#if problem}
+				<p class="error" aria-live="polite">{problem}</p>
+			{/if}
 			<div class="actions">
+				<Button
+					type="button"
+					class="sm"
+					--bg="var(--color-input-background)"
+					--text="var(--color-text-primary)"
+					aria-label={copied ? 'Copied' : 'Copy backup codes'}
+					onclick={() => step.name === 'codes' && copy(step.codes.join('\n'))}
+				>
+					{copied ? 'Copied' : 'Copy'}
+				</Button>
 				<Button
 					type="button"
 					class="sm"
@@ -353,8 +393,14 @@
 		}
 	}
 
+	.key {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: var(--spacing-sm);
+	}
+
 	.secret {
-		align-self: center;
 		padding: var(--spacing-sm) var(--spacing-md);
 		border-radius: var(--radius-md);
 		background: var(--color-input-background);

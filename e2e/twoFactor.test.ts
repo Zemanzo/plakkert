@@ -79,6 +79,8 @@ test('with two-factor authentication, logging in needs a code from the app, or a
 }) => {
 	const username = uniqueName('twofactor');
 	const a = await app.register(username);
+	await a.context.grantPermissions(['clipboard-read', 'clipboard-write']);
+	const copied = () => a.page.evaluate(() => navigator.clipboard.readText());
 	await newNote(a.page, 'Behind two factors');
 	await waitSynced(a.page);
 
@@ -95,6 +97,9 @@ test('with two-factor authentication, logging in needs a code from the app, or a
 
 		key = (await a.page.getByLabel('Key for your authenticator app').textContent())!.trim();
 		expect(key.replace(/\s/g, '')).toMatch(/^[A-Z2-7]+=*$/);
+		await a.page.getByRole('button', { name: 'Copy key' }).click();
+		await expect(a.page.getByRole('button', { name: 'Copied' })).toBeVisible();
+		expect(await copied()).toBe(key.replace(/\s/g, ''));
 		await a.page.getByLabel('Then enter the code it shows').fill(wrongCode(key));
 		await a.page.getByRole('button', { name: 'Turn on', exact: true }).click();
 		await expect(a.page.getByText('That code isn’t right.')).toBeVisible();
@@ -104,6 +109,9 @@ test('with two-factor authentication, logging in needs a code from the app, or a
 		const list = a.page.getByRole('list', { name: 'Backup codes' }).locator('li');
 		await expect(list).toHaveCount(10);
 		codes = await list.allTextContents();
+		await a.page.getByRole('button', { name: 'Copy backup codes' }).click();
+		await expect(a.page.getByRole('button', { name: 'Copied' })).toBeVisible();
+		expect((await copied()).split(/\r?\n/)).toEqual(codes);
 		await a.page.getByRole('button', { name: 'I’ve saved them' }).click();
 		await expect(twoFactorRow(a.page).getByText('Enabled.', { exact: true })).toBeVisible();
 	});
