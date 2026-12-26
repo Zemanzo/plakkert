@@ -1,13 +1,13 @@
 <script lang="ts">
 	import { fade } from 'svelte/transition';
-	import { getContext, tick, untrack } from 'svelte';
-	import { pushState } from '$app/navigation';
+	import { getContext, onDestroy, tick, untrack } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import SearchIcon from '@iconify-svelte/lucide/search';
 	import SelectIcon from '@iconify-svelte/lucide/square-dashed-mouse-pointer';
 	import TrashIcon from '@iconify-svelte/lucide/trash-2';
 	import CloseIcon from '@iconify-svelte/lucide/x';
+	import { isRemovingNoteEntry, updateNoteEntry } from '../AppHistory';
 	import Button from '../components/Button.svelte';
 	import { parseSearchQuery } from '../search/Search';
 	import { preferencesOf } from '../settings/Preferences';
@@ -198,22 +198,18 @@
 
 	// An open note has its own history entry, so the back button or gesture closes it, rather than
 	// leaving the page. Closing it any other way removes the entry again.
+	let destroyed = false;
+	onDestroy(() => (destroyed = true));
 	$effect(() => {
-		const id = focusedNoteId;
-		untrack(() => {
-			const openNoteId = page.state.openNoteId;
-			if (id !== null && openNoteId !== id) {
-				pushState('', { openNoteId: id });
-			} else if (id === null && openNoteId) {
-				history.back();
-			}
-		});
+		void focusedNoteId;
+		untrack(() => void updateNoteEntry(() => (destroyed ? null : focusedNoteId)));
 	});
 	$effect(() => {
 		// Going back. Going forward again doesn't reopen the note, which may have left the view.
 		const openNoteId = page.state.openNoteId;
 		untrack(() => {
-			if (!openNoteId) focusedNoteId = null;
+			// Another note may have been opened while the entry of the one before it was removed.
+			if (!openNoteId && !isRemovingNoteEntry()) focusedNoteId = null;
 		});
 	});
 

@@ -1,5 +1,16 @@
 import type { BrowserContext, Page } from '@playwright/test';
-import { closeNote, expect, logIn, newNote, openNote, test, uniqueName, url } from './helpers';
+import {
+	closeNote,
+	expect,
+	logIn,
+	newNote,
+	note,
+	openedNote,
+	openNote,
+	test,
+	uniqueName,
+	url
+} from './helpers';
 
 /** Opens the app in a new tab at a page, logging in if needed, as on a phone after a while. */
 async function launch(context: BrowserContext, username: string, path: string) {
@@ -66,5 +77,70 @@ test('a section the app was opened at is replaced by all notes', async ({ app })
 	await tab.getByRole('link', { name: 'Notes' }).first().click();
 	await expect(tab).toHaveURL(url('/'));
 
+	expect(await backTrail(tab)).toEqual([]);
+});
+
+/** Clicks links or buttons right after each other, before the page has followed the first one. */
+async function clickQuickly(page: Page, ...selectors: string[]) {
+	await page.evaluate((selectors) => {
+		for (const selector of selectors) document.querySelector<HTMLElement>(selector)!.click();
+	}, selectors);
+	await page.waitForTimeout(1000);
+}
+
+test('tapping links in quick succession doesn’t leave the app', async ({ app }) => {
+	const username = uniqueName('backquick');
+	const { context, page } = await app.register(username);
+	await newNote(page, 'A note');
+	const tab = await launch(context, username, '/');
+	const allNotes = 'nav[aria-label=Notes] a[href="/"]';
+	const archive = 'nav[aria-label=Notes] a[href="/archive"]';
+	const trash = 'nav[aria-label=Notes] a[href="/trash"]';
+
+	// Going back to all notes twice would show whatever was open before the app.
+	await tab.getByRole('link', { name: 'Archive' }).click();
+	await expect(tab).toHaveURL(url('/archive'));
+	await clickQuickly(tab, allNotes, allNotes);
+	await expect(tab).toHaveURL(url('/'));
+	await expect(note(tab, 'A note')).toBeVisible();
+
+	// As would closing the open note twice.
+	await openNote(tab, 'A note');
+	await clickQuickly(tab, archive, trash);
+	await expect(tab).toHaveURL(url('/trash'));
+	await clickQuickly(tab, allNotes);
+	await expect(tab).toHaveURL(url('/'));
+
+	// Links to different sections, of which the first is still loading.
+	await tab.getByRole('link', { name: 'Archive' }).click();
+	await expect(tab).toHaveURL(url('/archive'));
+	await clickQuickly(tab, trash, allNotes);
+	await expect(tab).toHaveURL(url('/'));
+
+	// Only the last section stays in the history.
+	await clickQuickly(tab, archive, trash, 'header a[href="/settings"]');
+	await expect(tab).toHaveURL(url('/settings'));
+	expect(await backTrail(tab)).toEqual(['/']);
+});
+
+test('opening another note right after closing one', async ({ app }) => {
+	const username = uniqueName('backswitch');
+	const { context, page } = await app.register(username);
+	await newNote(page, 'First note');
+	await newNote(page, 'Second note');
+	const tab = await launch(context, username, '/');
+
+	await openNote(tab, 'First note');
+	await tab.evaluate(() => {
+		document.querySelector<HTMLElement>('.isFocused button[aria-label="Back to notes"]')!.click();
+		const notes = [...document.querySelectorAll<HTMLElement>('[data-note-id]')];
+		notes.find((note) => note.textContent!.includes('Second'))!.click();
+	});
+	await tab.waitForTimeout(1000);
+	await expect(openedNote(tab)).toContainText('Second note');
+
+	await tab.goBack();
+	await expect(openedNote(tab)).toHaveCount(0);
+	await expect(tab).toHaveURL(url('/'));
 	expect(await backTrail(tab)).toEqual([]);
 });
