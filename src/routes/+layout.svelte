@@ -6,7 +6,7 @@
 	import { beforeNavigate, goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { openSection } from '#lib/client/AppHistory.js';
+	import { addBackstop, leaveBackstop, openSection } from '#lib/client/AppHistory.js';
 	import { localUser } from '#lib/client/User.svelte.js';
 	import {
 		afterLogin,
@@ -68,6 +68,10 @@
 	});
 
 	$effect(() => {
+		if (page.state.backstop) leaveBackstop();
+	});
+
+	$effect(() => {
 		const user = localUser.data;
 		// Sync in the background for as long as the user is unlocked; logout() stops it.
 		if (user && getUnlockedSession()?.userId === user.id) {
@@ -95,7 +99,7 @@
 	});
 </script>
 
-<svelte:window {onclickcapture} />
+<svelte:window {onclickcapture} ontouchendcapture={addBackstop} />
 
 <Header />
 {@render children()}

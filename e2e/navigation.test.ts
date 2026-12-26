@@ -9,7 +9,8 @@ import {
 	openNote,
 	test,
 	uniqueName,
-	url
+	url,
+	waitSynced
 } from './helpers';
 
 /** Opens the app in a new tab at a page, logging in if needed, as on a phone after a while. */
@@ -143,4 +144,45 @@ test('opening another note right after closing one', async ({ app }) => {
 	await expect(openedNote(tab)).toHaveCount(0);
 	await expect(tab).toHaveURL(url('/'));
 	expect(await backTrail(tab)).toEqual([]);
+});
+
+test('an installed app in Firefox for Android stays open when going back', async ({ app }) => {
+	const username = uniqueName('backfirefox');
+	const { page: other } = await app.register(username);
+	await newNote(other, 'A note');
+	await waitSynced(other);
+
+	// It would show a blank page: https://bugzilla.mozilla.org/show_bug.cgi?id=2079243
+	const { page } = await app.open('Firefox', {
+		userAgent: 'Mozilla/5.0 (Android 14; Mobile; rv:162.0) Gecko/162.0 Firefox/162.0',
+		hasTouch: true
+	});
+	await page.addInitScript(() => {
+		const original = window.matchMedia.bind(window);
+		window.matchMedia = (query) => original(query === '(display-mode: standalone)' ? 'all' : query);
+	});
+	await page.goto(url('/login'));
+	await logIn(page, username);
+
+	// The first touch opens the note, which stays open.
+	await note(page, 'A note').tap();
+	await page.locator('.isFocused .ProseMirror').waitFor();
+	await page.waitForTimeout(500);
+	await expect(openedNote(page)).toHaveCount(1);
+	await page.goBack();
+	await expect(openedNote(page)).toHaveCount(0);
+
+	await page.getByRole('link', { name: 'Archive' }).tap();
+	await expect(page).toHaveURL(url('/archive'));
+	for (let i = 0; i < 3; i++) {
+		await page.goBack();
+		await page.waitForTimeout(500);
+		await expect(page).toHaveURL(url('/'));
+		await expect(note(page, 'A note')).toBeVisible();
+	}
+
+	// And everything still works from there.
+	await openNote(page, 'A note');
+	await page.goBack();
+	await expect(openedNote(page)).toHaveCount(0);
 });

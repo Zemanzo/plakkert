@@ -16,6 +16,9 @@ declare global {
 			openNoteId?: string;
 			/** Whether the entry before this one is all notes, so going back to them can go back. */
 			fromMain?: boolean;
+			/** Whether this is the entry below all notes, or the one above that. See AppHistory.ts. */
+			backstop?: boolean;
+			aboveBackstop?: boolean;
 		}
 		// interface Platform {}
 	}

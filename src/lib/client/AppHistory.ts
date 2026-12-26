@@ -2,6 +2,7 @@ import { goto, pushState, replaceState } from '$app/navigation';
 import { resolve } from '$app/paths';
 import { navigating, page } from '$app/state';
 import { tick } from 'svelte';
+import { getUnlockedSession } from './auth/Session';
 
 // Like an app, the history is at most two entries deep: all notes, and the section that is open,
 // e.g. the settings, the archive or a tag. Going back from a section shows all notes, and going
@@ -104,5 +105,47 @@ export function updateNoteEntry(getOpenNoteId: () => string | null) {
 		} else {
 			pushState('', { openNoteId: id });
 		}
+	});
+}
+
+// Going back from the first entry of an installed app should close it. Firefox for Android has a bug
+// in which it shows a blank page instead, even when it's opened again, without telling the page:
+// https://bugzilla.mozilla.org/show_bug.cgi?id=2079243
+// So there, all notes get another entry below them. Going back to that returns to all notes. It
+// can't close the app, as Firefox doesn't let a page do that.
+
+/** The first version of Firefox for Android in which it's fixed. */
+const FIREFOX_FIXED_IN = 164;
+
+const goesBlankOnLeaving = () => {
+	const version = /Android.*Firefox\/(\d+)/.exec(navigator.userAgent)?.[1];
+	return (
+		version !== undefined &&
+		Number(version) < FIREFOX_FIXED_IN &&
+		matchMedia('(display-mode: standalone)').matches
+	);
+};
+
+/**
+ * Adds the entry below all notes, where that's needed. To be called when the user touched the page,
+ * as Firefox skips entries of pages that weren't.
+ */
+export function addBackstop() {
+	if (!goesBlankOnLeaving()) return;
+	void enqueue(async () => {
+		// Firefox only knows about the touch once its event has been handled.
+		await new Promise((resolve) => setTimeout(resolve));
+		const { backstop, aboveBackstop, openNoteId } = page.state;
+		if (backstop || aboveBackstop || openNoteId) return;
+		if (!isMain(page.url) || !getUnlockedSession()) return;
+		replaceState('', { backstop: true });
+		pushState('', { aboveBackstop: true });
+	});
+}
+
+/** Returns to all notes, after going back to the entry below them. */
+export function leaveBackstop() {
+	void enqueue(async () => {
+		if (page.state.backstop && getUnlockedSession()) pushState('', { aboveBackstop: true });
 	});
 }

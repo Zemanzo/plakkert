@@ -204,9 +204,11 @@
 		void focusedNoteId;
 		untrack(() => void updateNoteEntry(() => (destroyed ? null : focusedNoteId)));
 	});
+	// Derived, so other changes to the page's state don't close a note that was just opened.
+	const openNoteId = $derived(page.state.openNoteId);
 	$effect(() => {
 		// Going back. Going forward again doesn't reopen the note, which may have left the view.
-		const openNoteId = page.state.openNoteId;
+		void openNoteId;
 		untrack(() => {
 			// Another note may have been opened while the entry of the one before it was removed.
 			if (!openNoteId && !isRemovingNoteEntry()) focusedNoteId = null;
