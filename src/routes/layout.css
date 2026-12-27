@@ -53,6 +53,9 @@
 }
 
 .editor-section .ProseMirror {
+	/* Keeps the top margin of what a note starts with, e.g. a heading, inside. Otherwise it moves
+	   all of this down, and as this is as high as the note, there would always be a scrollbar. */
+	display: flow-root;
 	height: 100%;
 	color: oklch(20.5% 0 0);
 	outline: none;
@@ -60,17 +63,20 @@
 	h1 {
 		font-size: 1.25rem;
 		font-weight: 400;
-		line-height: 1.2;
-	}
-	@media (max-width: 420px) {
-		h1 {
-			line-height: 1.1;
-		}
 	}
 	/* Its font and size are those of all headings of this level, from base.scss. */
 	h2 {
-		margin-block: 1rem;
 		font-weight: 700;
+	}
+	h1,
+	h2 {
+		line-height: 1.2;
+	}
+	@media (max-width: 420px) {
+		h1,
+		h2 {
+			line-height: 1.1;
+		}
 	}
 	h3 {
 		margin-block: 0.5rem;
