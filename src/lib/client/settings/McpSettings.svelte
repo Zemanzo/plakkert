@@ -3,6 +3,7 @@
 	import { MCP_PATH, type McpPermissions, type McpTagFilter } from '#lib/mcp.js';
 	import { getUnlockedSession } from '../auth/Session';
 	import Button from '../components/Button.svelte';
+	import CopyField from '../components/CopyField.svelte';
 	import { confirmation } from '../components/Confirmation.svelte';
 	import { decodeKey } from '../cryptography/PrivateKey';
 	import { openTagFilter, saveClientAccess, type McpClient } from '../mcp/Permissions';
@@ -26,7 +27,6 @@
 	let clients = $state<Client[]>([]);
 	let busy = $state(false);
 	let problem = $state<string | null>(null);
-	let copied = $state(false);
 
 	/** The app whose permissions are being changed, with the changes so far. */
 	let editing = $state<{
@@ -185,12 +185,6 @@
 			busy = false;
 		}
 	}
-
-	async function copyUrl() {
-		await navigator.clipboard.writeText(mcpUrl);
-		copied = true;
-		setTimeout(() => (copied = false), 2000);
-	}
 </script>
 
 <div class="preferenceItem">
@@ -224,9 +218,8 @@
 		<div>
 			<span class="label">Server address</span>
 			<p>Add this as a custom connector or MCP server in your app, and sign in when it asks.</p>
-			<code>{mcpUrl}</code>
+			<CopyField text={mcpUrl} label="Copy server address"><code>{mcpUrl}</code></CopyField>
 		</div>
-		<Button class="sm" onclick={copyUrl}>{copied ? 'Copied' : 'Copy'}</Button>
 	</div>
 	<div class="preferenceItem clients">
 		<div>
@@ -349,11 +342,18 @@
 		color: var(--color-red) !important;
 	}
 
+	.mcpUrl > div {
+		flex: 1;
+		min-width: 0;
+
+		p {
+			margin-bottom: var(--spacing-sm);
+		}
+	}
+
 	code {
-		display: inline-block;
-		margin-top: var(--spacing-xs);
 		font-size: 0.85rem;
-		overflow-wrap: anywhere;
+		user-select: all;
 	}
 
 	.clients {

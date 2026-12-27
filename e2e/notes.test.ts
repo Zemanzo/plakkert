@@ -54,6 +54,26 @@ test('on a phone, an open note fills the screen and has a back button', async ({
 	});
 });
 
+test('an open note darkens the other notes', async ({ app }) => {
+	const { page } = await app.register(uniqueName('dim'));
+	await newNote(page, 'In the background');
+	await newNote(page, 'In front');
+	const box = (await note(page, 'In the background').boundingBox())!;
+	const middle = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+
+	await openNote(page, 'In front');
+	// What's painted there, topmost first. The notes in the background ignore the mouse, so the
+	// grid they're in stands in for them.
+	const layers = await page.evaluate(
+		({ x, y }) => document.elementsFromPoint(x, y).map((element) => element.className),
+		middle
+	);
+	const layer = (name: string) => layers.findIndex((classes) => classes.split(' ').includes(name));
+	expect(layer('isFloating')).toBeLessThan(layer('modal-background'));
+	expect(layer('modal-background')).toBeLessThan(layer('notesGrid'));
+	expect(layer('isFloating')).not.toBe(-1);
+});
+
 test('going back closes the open note, rather than leaving the page', async ({ app }) => {
 	const { page } = await app.register(uniqueName('back'));
 	await newNote(page, 'Some note');

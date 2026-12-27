@@ -620,6 +620,8 @@
 		left: 0;
 		width: 100vw;
 		height: 100vh;
+		/* Over the notes, which are positioned and come later, but under the open one (see Note). */
+		z-index: 999;
 	}
 
 	/* On narrow screens, where the navigation is a row above this one, the selection takes its
