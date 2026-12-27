@@ -7,6 +7,7 @@ import {
 	PASSWORD,
 	settingsRow,
 	shownRecoveryKey,
+	signUp,
 	syncStatus,
 	test,
 	uniqueName,
@@ -123,6 +124,41 @@ test('a new recovery key from the settings needs the password, and replaces the 
 	await expect(other.page.getByText('Your new password is set')).toBeVisible();
 	await other.page.getByRole('button', { name: 'I’ve saved it, log in' }).click();
 	await other.page.waitForURL(url('/'));
+});
+
+test('a recovery key can be copied, and its lines are about as long as each other', async ({
+	app
+}) => {
+	const { context, page } = await app.open('new user');
+	await page.goto(url('/register'));
+	await signUp(page, uniqueName('copy'));
+	const key = shownRecoveryKey(page);
+	await expect(key).toBeVisible();
+
+	/** How many groups of 4 are on each line. */
+	const lines = () =>
+		key.evaluate((output) => {
+			const groups = new Map<number, number>();
+			for (const part of output.querySelectorAll('span')) {
+				const top = Math.round(part.getBoundingClientRect().top);
+				groups.set(top, (groups.get(top) ?? 0) + part.textContent.match(/\w{4}/g)!.length);
+			}
+			return [...groups.values()];
+		});
+	for (const [width, expected] of [
+		[1280, [13]],
+		[500, [7, 6]],
+		[360, [5, 4, 4]],
+		[320, [5, 4, 4]]
+	] as const) {
+		await page.setViewportSize({ width, height: 800 });
+		await expect.poll(lines, `${width}px wide`).toEqual(expected);
+	}
+
+	await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+	await page.getByRole('button', { name: 'Copy recovery key' }).click();
+	await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible();
+	expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(await key.textContent());
 });
 
 test('a session alone can’t set up a recovery key', async ({ app }) => {

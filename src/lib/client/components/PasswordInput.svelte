@@ -2,6 +2,7 @@
 	import EyeIcon from '@iconify-svelte/lucide/eye';
 	import EyeOffIcon from '@iconify-svelte/lucide/eye-off';
 	import type { HTMLInputAttributes } from 'svelte/elements';
+	import FieldButton from './FieldButton.svelte';
 
 	// A password field with a button to show what's typed, e.g. to check it on a phone. Give it a
 	// label of its own with `for` and `id`, rather than wrapping it in one, so the button's name
@@ -17,10 +18,7 @@
 
 <span class="passwordInput">
 	<input {...rest} type={shown ? 'text' : 'password'} bind:value />
-	<button
-		type="button"
-		class="toggle"
-		class:shown
+	<FieldButton
 		aria-label={shown ? 'Hide password' : 'Show password'}
 		aria-pressed={shown}
 		onclick={() => (shown = !shown)}
@@ -30,7 +28,7 @@
 		{:else}
 			<EyeOffIcon />
 		{/if}
-	</button>
+	</FieldButton>
 </span>
 
 <style>
@@ -44,33 +42,6 @@
 			min-width: 0;
 			/* Room for the button, which is on top of the field. */
 			padding-right: 2.25em;
-		}
-	}
-
-	.toggle {
-		position: absolute;
-		top: 50%;
-		right: 0.4em;
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		width: 1.6em;
-		height: 1.6em;
-		translate: 0 -50%;
-		color: var(--color-text-primary);
-		opacity: 0.5;
-		cursor: pointer;
-		border-radius: var(--radius-sm);
-
-		&:hover,
-		&:focus-visible,
-		&.shown {
-			opacity: 1;
-		}
-
-		:global(svg) {
-			width: 1.25em;
-			height: 1.25em;
 		}
 	}
 </style>
