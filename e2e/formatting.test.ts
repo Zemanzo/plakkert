@@ -94,6 +94,38 @@ test('formatting with buttons', async ({ app }) => {
 	});
 });
 
+test('a second-level heading takes the same room as a title', async ({ app }) => {
+	const { page } = await app.register(uniqueName('headings'));
+	await newNote(page, 'Heading');
+	await openNote(page, 'Heading');
+	await editor(page).click();
+
+	/** The room around the heading at the top of the note, and whether the note scrolls. */
+	const layout = () =>
+		editor(page).evaluate((element) => {
+			const section = element.parentElement!;
+			const { marginTop, marginBottom, lineHeight, fontSize } = getComputedStyle(
+				element.firstElementChild!
+			);
+			return {
+				top: element.firstElementChild!.getBoundingClientRect().top,
+				marginTop,
+				marginBottom,
+				lineHeight: (parseFloat(lineHeight) / parseFloat(fontSize)).toFixed(2),
+				scrolls: section.scrollHeight > section.clientHeight
+			};
+		});
+
+	await button(page, 'Heading 1').click();
+	await expect(editor(page).locator('h1')).toHaveText('Heading');
+	const title = await layout();
+	expect(title.scrolls).toBe(false);
+
+	await button(page, 'Heading 2').click();
+	await expect(editor(page).locator('h2')).toHaveText('Heading');
+	expect(await layout()).toEqual(title);
+});
+
 test('the formatting buttons can be turned off in the settings', async ({ app }) => {
 	const { page } = await app.register(uniqueName('noformat'));
 	await newNote(page, 'Plain');
