@@ -32,7 +32,8 @@ test('a forgotten password can be replaced with the recovery key, keeping the no
 }) => {
 	const username = uniqueName('forgot');
 	const a = await app.register(username);
-	expect(a.recoveryKey).toMatch(/^[0-9A-Z]{4}(-[0-9A-Z]{4}){7}$/);
+	// 256 bits: 52 letters and digits, in groups of 4.
+	expect(a.recoveryKey).toMatch(/^[0-9A-Z]{4}(-[0-9A-Z]{4}){12}$/);
 	await newNote(a.page, 'Written before I forgot');
 	await waitSynced(a.page);
 
@@ -142,7 +143,10 @@ test('a session alone can’t set up a recovery key', async ({ app }) => {
 		}, body);
 
 	expect((await put(sealed)).status).toBe(400);
-	const wrong = await put({ ...sealed, currentAuthKey: 'bm90IHRoZSBhdXRoIGtleQ==' });
+	const publicKey = await page.evaluate(
+		async () => ((await (await fetch('/api/user')).json()) as { publicKey: string }).publicKey
+	);
+	const wrong = await put({ ...sealed, publicKey, currentAuthKey: 'bm90IHRoZSBhdXRoIGtleQ==' });
 	expect(wrong.status).toBe(403);
 	expect(wrong.body.code).toBe('INVALID_PASSWORD');
 });

@@ -1,5 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import _sodium from 'libsodium-wrappers';
+import { keysWith, noteKeysIn } from '#lib/keys.js';
 import { WRAP_KEY_CONTEXT } from '#lib/mcp.js';
 
 // Cryptography for MCP access, on the server. Notes stay encrypted as always; they're only
@@ -38,7 +39,8 @@ export function parseSecretToken(token: string) {
  * Decrypts the user's private key that their browser encrypted for a grant (see
  * `src/lib/client/mcp/Grant.ts`), and checks that it belongs to their public key.
  *
- * @returns The private key, or null if the secret doesn't fit or the key isn't theirs.
+ * @returns The private key, or null if the secret doesn't fit or the key isn't theirs, e.g. after
+ *   the account's keys were upgraded to X-Wing.
  */
 export async function unwrapPrivateKey(
 	wrappedKey: Uint8Array,
@@ -46,6 +48,7 @@ export async function unwrapPrivateKey(
 	publicKey: Uint8Array
 ) {
 	const s = await sodium();
+	const keys = keysWith(s);
 	const nonceBytes = s.crypto_secretbox_NONCEBYTES;
 	if (wrappedKey.length <= nonceBytes) return null;
 	const key = s.crypto_generichash(s.crypto_secretbox_KEYBYTES, WRAP_KEY_CONTEXT, secret);
@@ -55,7 +58,13 @@ export async function unwrapPrivateKey(
 			wrappedKey.slice(0, nonceBytes),
 			key
 		);
-		const derived = s.crypto_scalarmult_base(privateKey);
+		let derived: Uint8Array;
+		try {
+			derived = keys.publicKeyOf(privateKey);
+		} catch {
+			s.memzero(privateKey);
+			return null;
+		}
 		if (derived.length !== publicKey.length || !timingSafeEqual(derived, publicKey)) {
 			s.memzero(privateKey);
 			return null;
@@ -74,44 +83,36 @@ export async function forget(privateKey: Uint8Array) {
 }
 
 /**
- * Encryption like the app's (see `src/lib/client/serialization/Serialize.ts`), synchronous once
- * loaded, so changes can be decrypted, changed and encrypted again inside one database
- * transaction, where nothing else can change the note in between.
+ * Encryption like the app's (see `src/lib/client/serialization/Serialize.ts` and `#lib/keys.js`),
+ * synchronous once loaded, so changes can be decrypted, changed and encrypted again inside one
+ * database transaction, where nothing else can change the note in between. Note keys are key
+ * rings: what's decrypted may be encrypted with any of their keys, and what's encrypted always is
+ * with the current one.
  */
 export async function loadNoteCrypto() {
 	const s = await sodium();
-	const nonceBytes = s.crypto_secretbox_NONCEBYTES;
+	const keys = keysWith(s);
+	const parse = (bytes: Uint8Array): unknown => JSON.parse(s.to_string(bytes));
 	return {
-		/** Decrypts a note key that was sealed to the user's public key. */
-		openNoteKey: (sealedKey: Uint8Array, publicKey: Uint8Array, privateKey: Uint8Array) =>
-			s.crypto_box_seal_open(sealedKey, publicKey, privateKey),
-		/** A key for a new note. */
-		newNoteKey: () => s.crypto_secretbox_keygen(),
-		/** Seals a note key to a user's public key, so only they can decrypt it. */
-		sealNoteKey: (noteKey: Uint8Array, publicKey: Uint8Array) =>
-			s.crypto_box_seal(noteKey, publicKey),
-		/** Decrypts JSON encrypted with a note key (nonce first, then ciphertext). */
-		decryptJson(encrypted: Uint8Array, noteKey: Uint8Array): unknown {
-			const plain = s.crypto_secretbox_open_easy(
-				encrypted.slice(nonceBytes),
-				encrypted.slice(0, nonceBytes),
-				noteKey
-			);
-			return JSON.parse(s.to_string(plain));
+		/** Opens a note's key ring that was sealed to the user's public key. */
+		openNoteKey(sealedKey: Uint8Array, privateKey: Uint8Array) {
+			const ring = keys.open(sealedKey, privateKey).message;
+			noteKeysIn(ring);
+			return ring;
 		},
-		/** Encrypts JSON with a note key, with a new nonce in front. */
-		encryptJson(value: unknown, noteKey: Uint8Array) {
-			const nonce = s.randombytes_buf(nonceBytes);
-			const ciphertext = s.crypto_secretbox_easy(JSON.stringify(value), nonce, noteKey);
-			const combined = new Uint8Array(nonce.length + ciphertext.length);
-			combined.set(nonce);
-			combined.set(ciphertext, nonce.length);
-			return combined;
-		},
+		/** A key ring for a new note. */
+		newNoteKey: () => keys.generateNoteKey(),
+		/** Seals a note's key ring to a user's public key, so only they can decrypt it. */
+		sealNoteKey: (noteKey: Uint8Array, publicKey: Uint8Array) => keys.seal(noteKey, publicKey),
+		/** Decrypts JSON encrypted with any key of a note's key ring (nonce first). */
+		decryptJson: (encrypted: Uint8Array, noteKey: Uint8Array): unknown =>
+			parse(keys.decryptWithNoteKey(encrypted, noteKey).plaintext),
+		/** Encrypts JSON with the current key of a note's key ring, with a new nonce in front. */
+		encryptJson: (value: unknown, noteKey: Uint8Array) =>
+			keys.encryptWithNoteKey(JSON.stringify(value), noteKey),
 		/** Decrypts JSON the app encrypted for the user, with their public key. */
-		openForUser(encrypted: Uint8Array, publicKey: Uint8Array, privateKey: Uint8Array): unknown {
-			return JSON.parse(s.to_string(s.crypto_box_seal_open(encrypted, publicKey, privateKey)));
-		},
+		openForUser: (encrypted: Uint8Array, privateKey: Uint8Array): unknown =>
+			parse(keys.open(encrypted, privateKey).message),
 		forget: (bytes: Uint8Array) => s.memzero(bytes)
 	};
 }

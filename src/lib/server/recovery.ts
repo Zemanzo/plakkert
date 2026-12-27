@@ -2,6 +2,13 @@ import { and, eq } from 'drizzle-orm';
 import { auth } from './auth';
 import { db } from './db/index';
 import { account, recoveryKeys, session, user } from './db/schema';
+import {
+	applyKeyPairUpgrade,
+	hasPublicKey,
+	KEYS_CHANGED,
+	parseKeyPairUpgrade,
+	type KeyPairUpgrade
+} from './keys';
 import { sameHash, sha256 } from './mcp/crypto';
 import { rateLimiter } from './mcp/rateLimit';
 import {
@@ -11,6 +18,7 @@ import {
 	isKeyField,
 	isObject,
 	parsePasswordKeys,
+	parsePublicKey,
 	type PasswordKeys,
 	type Refusal
 } from './password';
@@ -40,6 +48,8 @@ export interface NewRecoveryKey {
 /** Setting up a recovery key, which needs the current password, as its auth key. */
 export interface RecoverySetup extends NewRecoveryKey {
 	currentAuthKey: string;
+	/** The public key of the private key it encrypts, which must still be the account's. */
+	publicKey: string;
 }
 
 /** Proof of having the recovery key of an account. */
@@ -50,16 +60,24 @@ export interface RecoveryProof {
 
 /**
  * A new password, set with the recovery key. That recovery key is replaced with a new one, as it
- * may have been seen while it was typed in.
+ * may have been seen while it was typed in. An account from before X-Wing gets its X-Wing key pair
+ * at the same time (see `keys.ts`), as its private key is encrypted again anyway.
  */
 export interface RecoveryReset extends RecoveryProof, PasswordKeys {
 	newAuthKey: string;
+	/**
+	 * The public key of the private key that's encrypted: the account's, or with an upgrade, its new
+	 * one. Checked against the account's, as for a password change (see `changePassword`).
+	 */
+	publicKey: string;
 	newRecoveryKey: NewRecoveryKey;
+	upgrade: KeyPairUpgrade | null;
 }
 
 type Problem = { problem: string };
 
-function parseNewRecoveryKey(body: unknown): NewRecoveryKey | Problem {
+/** Checks a new recovery key: its auth key, and the private key encrypted with it. */
+export function parseNewRecoveryKey(body: unknown): NewRecoveryKey | Problem {
 	if (!isObject(body)) return { problem: 'Expected an object' };
 	const { recoveryAuthKey, privateKey, nonce } = body;
 	if (!isAuthKey(recoveryAuthKey) || !isKeyField(recoveryAuthKey)) {
@@ -76,9 +94,11 @@ function parseNewRecoveryKey(body: unknown): NewRecoveryKey | Problem {
 export function parseRecoverySetup(body: unknown): RecoverySetup | Problem {
 	if (!isObject(body)) return { problem: 'Expected an object' };
 	if (!isAuthKey(body.currentAuthKey)) return { problem: 'currentAuthKey is required' };
+	const publicKey = parsePublicKey(body);
+	if (typeof publicKey !== 'string') return publicKey;
 	const recoveryKey = parseNewRecoveryKey(body);
 	if ('problem' in recoveryKey) return recoveryKey;
-	return { currentAuthKey: body.currentAuthKey, ...recoveryKey };
+	return { currentAuthKey: body.currentAuthKey, publicKey, ...recoveryKey };
 }
 
 /** Like the auth's own: usernames are stored in lowercase. */
@@ -103,11 +123,23 @@ export function parseRecoveryReset(body: unknown): RecoveryReset | Problem {
 	if ('problem' in proof) return proof;
 	const { newAuthKey, newRecoveryKey } = body as Record<string, unknown>;
 	if (!isAuthKey(newAuthKey)) return { problem: 'newAuthKey is required' };
+	const publicKey = parsePublicKey(body as Record<string, unknown>);
+	if (typeof publicKey !== 'string') return publicKey;
 	const keys = parsePasswordKeys(body as Record<string, unknown>);
 	if ('problem' in keys) return keys;
 	const recoveryKey = parseNewRecoveryKey(newRecoveryKey);
 	if ('problem' in recoveryKey) return { problem: `newRecoveryKey: ${recoveryKey.problem}` };
-	return { ...proof, newAuthKey, ...keys, newRecoveryKey: recoveryKey };
+	const rawUpgrade = (body as Record<string, unknown>).upgrade;
+	let upgrade: KeyPairUpgrade | null = null;
+	if (rawUpgrade !== undefined && rawUpgrade !== null) {
+		const parsed = parseKeyPairUpgrade(rawUpgrade);
+		if ('problem' in parsed) return { problem: `upgrade: ${parsed.problem}` };
+		if (parsed.publicKey !== publicKey) {
+			return { problem: 'publicKey must be the new one of the upgrade' };
+		}
+		upgrade = parsed;
+	}
+	return { ...proof, newAuthKey, publicKey, ...keys, newRecoveryKey: recoveryKey, upgrade };
 }
 
 /** When the user set up their recovery key, or null if they have none. */
@@ -123,7 +155,9 @@ export function recoveryKeyCreatedAt(userId: string) {
 /**
  * Sets up the user's recovery key, or replaces the one they had, if `currentAuthKey` is right. A
  * session alone isn't enough: with it, anyone could add a recovery key of their own, and keep
- * access after the user changes their password.
+ * access after the user changes their password. Only for the account's current keys: a device
+ * that still has the private key from before another device upgraded them would replace the
+ * recovery key with one that unlocks only the old private key.
  */
 export async function setRecoveryKey(
 	userId: string,
@@ -138,11 +172,15 @@ export async function setRecoveryKey(
 		nonce: setup.nonce,
 		createdAt: new Date()
 	};
-	db.insert(recoveryKeys)
-		.values({ userId, ...values })
-		.onConflictDoUpdate({ target: recoveryKeys.userId, set: values })
-		.run();
-	return { status: 200 };
+	const stored = db.transaction((tx) => {
+		if (!hasPublicKey(tx, userId, setup.publicKey)) return false;
+		tx.insert(recoveryKeys)
+			.values({ userId, ...values })
+			.onConflictDoUpdate({ target: recoveryKeys.userId, set: values })
+			.run();
+		return true;
+	});
+	return stored ? { status: 200 } : KEYS_CHANGED;
 }
 
 const INVALID_RECOVERY_KEY: Refusal = {
@@ -186,7 +224,8 @@ export function openRecovery(
 /**
  * Sets a new password with the recovery key: like changing the password, but the recovery key
  * proves it's the user rather than the current password. The recovery key is replaced with the
- * new one at the same time, and every session ends, so the user logs in again everywhere.
+ * new one at the same time, and every session ends, so the user logs in again everywhere. With an
+ * upgrade, the account gets its X-Wing key pair too.
  */
 export async function resetWithRecoveryKey(
 	reset: RecoveryReset
@@ -200,7 +239,12 @@ export async function resetWithRecoveryKey(
 	const { password } = await auth.$context;
 	const newHash = await password.hash(reset.newAuthKey);
 
-	const changed = db.transaction((tx) => {
+	const outcome = db.transaction((tx) => {
+		// Checked before anything is written. (Transactions are synchronous, so nothing can change
+		// in between.) The private key is the account's, or with an upgrade, the one that replaces
+		// the account's X25519 key.
+		const expected = reset.upgrade ? reset.upgrade.legacyPublicKey : reset.publicKey;
+		if (!hasPublicKey(tx, found.userId, expected)) return 'keys-changed';
 		// Only if the recovery key is still the one that was checked, so it's used only once.
 		const updated = tx
 			.update(recoveryKeys)
@@ -214,7 +258,8 @@ export async function resetWithRecoveryKey(
 				and(eq(recoveryKeys.userId, found.userId), eq(recoveryKeys.authKeyHash, found.authKeyHash))
 			)
 			.run();
-		if (updated.changes !== 1) return false;
+		if (updated.changes !== 1) return 'recovery-key-changed';
+		if (reset.upgrade) applyKeyPairUpgrade(tx, found.userId, reset.upgrade);
 
 		tx.update(account).set({ password: newHash }).where(eq(account.id, credential.id)).run();
 		const { privateKey, salt, nonce, kdfIterations } = reset;
@@ -223,9 +268,10 @@ export async function resetWithRecoveryKey(
 			.where(eq(user.id, found.userId))
 			.run();
 		tx.delete(session).where(eq(session.userId, found.userId)).run();
-		return true;
+		return 'reset';
 	});
-	if (!changed) {
+	if (outcome === 'keys-changed') return KEYS_CHANGED;
+	if (outcome === 'recovery-key-changed') {
 		return {
 			status: 409,
 			body: { message: 'The recovery key was changed meanwhile', code: 'RECOVERY_KEY_CHANGED' }

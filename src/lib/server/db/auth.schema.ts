@@ -8,6 +8,7 @@ export const user = sqliteTable('user', {
 	displayUsername: text('display_username').notNull(),
 	email: text('email').notNull().unique(),
 	publicKey: text('public_key').notNull(),
+	legacyPublicKey: text('legacy_public_key'),
 	privateKey: text('private_key').notNull(),
 	nonce: text('nonce').notNull(),
 	salt: text('salt').notNull(),

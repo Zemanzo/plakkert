@@ -128,11 +128,7 @@ export async function collectNotesForExport(user: ExportingUser) {
 		const note = rows[i];
 		if (!note || note.deletedAt) continue;
 		try {
-			const key = await decryptNoteKey(
-				noteKey.encryptedKey,
-				user.publicKeyUint8,
-				user.decodedPrivateKey
-			);
+			const key = await decryptNoteKey(noteKey.encryptedKey, user.decodedPrivateKey);
 			const data = await decryptNoteData(note.data, key);
 			const { tags } = noteKey.tags ? await decryptNoteUserData(noteKey.tags, key) : { tags: {} };
 			notes.push({

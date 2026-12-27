@@ -13,7 +13,8 @@ for (const viewport of [
 		for (const [label, id] of [
 			['Share', 'shareOptions'],
 			['Pick color', 'colorSelection'],
-			['Tags', 'tagOptions']
+			['Tags', 'tagOptions'],
+			['Link', 'linkOptions']
 		]) {
 			await test.step(label, async () => {
 				await clickNoteButton(page, label);

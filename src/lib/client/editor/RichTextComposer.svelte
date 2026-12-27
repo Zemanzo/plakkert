@@ -4,7 +4,6 @@
 	import { extensions } from './Extensions';
 	import { MoveCheckedItems } from './MoveCheckedItems';
 
-	let editor = $state.raw<Editor>();
 	let root = $state<HTMLDivElement>();
 	let {
 		disabled,
@@ -14,6 +13,7 @@
 		moveCheckedItemsDown = false,
 		initialContent = `<h1></h1>
 	<p></p>`,
+		editor = $bindable(),
 		onUpdateData
 	}: {
 		initialContent: string;
@@ -26,6 +26,8 @@
 		/** Can be read and selected, but not edited. */
 		readonly?: boolean;
 		focused?: boolean;
+		/** The editor itself, for the buttons around it, while there is one. Only to be read. */
+		editor?: Editor;
 		onUpdateData?: (htmlContent: string) => void;
 	} = $props();
 
@@ -44,7 +46,8 @@
 		});
 		editor = created;
 		return () => {
-			editor = undefined;
+			// Unless another one took its place already, when the note changed elsewhere.
+			if (editor === created) editor = undefined;
 			created.destroy();
 		};
 	}

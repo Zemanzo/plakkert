@@ -9,6 +9,7 @@ import { db } from '#lib/server/db/index.js';
 import { INVITE_CODE_HEADER } from '#lib/registration.js';
 import { checkSignUp, resolveRegistrationMode } from '#lib/server/registration.js';
 import { generateBackupCodes } from '#lib/server/backupCodes.js';
+import { signUpKeysProblem } from '#lib/server/keys.js';
 
 export const registrationMode = resolveRegistrationMode(REGISTRATION, INVITE_CODE);
 
@@ -39,6 +40,11 @@ export const auth = betterAuth({
 				ctx.headers?.get(INVITE_CODE_HEADER)
 			);
 			if (problem) throw new APIError('FORBIDDEN', problem);
+			// Keys that aren't keys would lock the user out of everything that's sealed for them.
+			const keysProblem = signUpKeysProblem(ctx.body);
+			if (keysProblem) {
+				throw new APIError('BAD_REQUEST', { message: keysProblem, code: 'INVALID_KEYS' });
+			}
 		})
 	},
 	user: {
@@ -46,6 +52,13 @@ export const auth = betterAuth({
 			publicKey: {
 				type: 'string',
 				required: true,
+				input: true
+			},
+			// For accounts from before X-Wing: the X25519 public key they had, to open what's still
+			// sealed to it, and to restore backups made with it. See `#lib/keys.js`.
+			legacyPublicKey: {
+				type: 'string',
+				required: false,
 				input: true
 			},
 			privateKey: {

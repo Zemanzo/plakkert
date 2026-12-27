@@ -21,7 +21,20 @@ export const notes = sqliteTable('notes', {
 	deletedAt: integer('deleted_at', { mode: 'timestamp_ms' }),
 	/** When the server last stored a change to the note, by its own clock (see `changeStamp`), so
 	 * clients can ask for only what changed. `updatedAt` is the client's clock, for last-write-wins. */
-	changedAt: integer('changed_at').notNull().default(0)
+	changedAt: integer('changed_at').notNull().default(0),
+	/**
+	 * How often the note's key was rotated. Its content, history and everyone's tags must be
+	 * encrypted with the current key, so writes that say they used another are refused. See
+	 * `#lib/keys.js`.
+	 */
+	keyGeneration: integer('key_generation').notNull().default(0),
+	/**
+	 * Whether the note's key should be rotated, as its current key may have been sealed with
+	 * X25519, which a quantum computer could break: true for every note from before X-Wing, and
+	 * for notes that were since shared with someone who hadn't upgraded yet. Also when a backup
+	 * brought back its content encrypted with an earlier key. See `src/lib/server/keys.ts`.
+	 */
+	keyExposed: integer('key_exposed', { mode: 'boolean' }).notNull().default(false)
 });
 
 export const userNotes = sqliteTable(
@@ -36,9 +49,8 @@ export const userNotes = sqliteTable(
 		noteId: text('note_id')
 			.notNull()
 			.references(() => notes.id, { onDelete: 'cascade' }),
-		/** This is an asymmetric key used to encrypt the note content for this
-		 * user, which itself is encrypted with the user's public key. This way,
-		 * only the intended user can decrypt the note content. */
+		/** The note's key ring (see `#lib/keys.js`), sealed with this user's public key, as base64,
+		 * so only they can decrypt the note. */
 		noteKey: text('note_key').notNull(),
 		permissions: text('permissions', { enum: ['view', 'edit'] })
 			.notNull()
@@ -49,6 +61,9 @@ export const userNotes = sqliteTable(
 		tags: blob('tags'),
 		// Tags sync separately from the note content, with their own last-write-wins timestamp.
 		tagsUpdatedAt: integer('tags_updated_at', { mode: 'timestamp_ms' }),
+		/** The note's key generation that `tags` are encrypted with. A rotation that would drop that
+		 * key from the ring waits until they're encrypted again (see `rotateNoteKey`). */
+		tagsKeyGeneration: integer('tags_key_generation').notNull().default(0),
 		/** Like `notes.changedAt`, for changes to this user's access and tags. */
 		changedAt: integer('changed_at').notNull().default(0),
 		createdAt: integer('created_at', { mode: 'timestamp' })
@@ -105,7 +120,12 @@ export const noteVersions = sqliteTable(
 		/** When the server stored it. */
 		createdAt: integer('created_at', { mode: 'timestamp_ms' })
 			.notNull()
-			.$defaultFn(() => new Date())
+			.$defaultFn(() => new Date()),
+		/**
+		 * The note's key generation it's encrypted with. Versions from before the note's key was
+		 * rotated are encrypted again by its owner's app, with the current key.
+		 */
+		keyGeneration: integer('key_generation').notNull().default(0)
 	},
 	(table) => [primaryKey({ columns: [table.noteId, table.updatedAt] })]
 );

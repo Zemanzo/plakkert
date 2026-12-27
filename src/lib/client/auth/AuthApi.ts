@@ -7,6 +7,8 @@ export interface ServerUser {
 	username: string;
 	email: string;
 	publicKey: string;
+	/** For accounts from before X-Wing: the X25519 public key they had. */
+	legacyPublicKey?: string | null;
 	privateKey: string;
 	salt: string;
 	nonce: string;
@@ -87,6 +89,8 @@ export function signUpEmail(
 		username: string;
 		password: string;
 		publicKey: string;
+		/** For an account made from a backup of an account from before X-Wing. */
+		legacyPublicKey?: string;
 		privateKey: string;
 		salt: string;
 		nonce: string;
@@ -117,10 +121,12 @@ export function changePassword(currentPassword: string, newPassword: string) {
  * Changes the password: the server password becomes the new auth key, and the private key is
  * replaced with the one encrypted with the new password. Other sessions are ended. With the same
  * auth key, only the private key is replaced, e.g. after encrypting it with stronger settings.
+ * Refused with `KEYS_CHANGED` if `publicKey`, of the private key, isn't the account's anymore.
  */
 export async function changePasswordAndKey(body: {
 	currentAuthKey: string;
 	newAuthKey: string;
+	publicKey: string;
 	privateKey: string;
 	salt: string;
 	nonce: string;
@@ -154,8 +160,13 @@ export async function fetchRecoveryKeyCreatedAt() {
 	return createdAt === null ? null : new Date(createdAt);
 }
 
-/** Sets up a recovery key, or replaces the one there was. Needs the current password's auth key. */
-export async function putRecoveryKey(body: SealedRecoveryKey & { currentAuthKey: string }) {
+/**
+ * Sets up a recovery key, or replaces the one there was. Needs the current password's auth key,
+ * and the public key of the private key it holds, which must be the account's (else `KEYS_CHANGED`).
+ */
+export async function putRecoveryKey(
+	body: SealedRecoveryKey & { currentAuthKey: string; publicKey: string }
+) {
 	await postJson('/api/user/recovery', body, 'PUT');
 }
 
@@ -165,18 +176,49 @@ export async function fetchRecovery(username: string, recoveryAuthKey: string) {
 	return (await response.json()) as { publicKey: string; privateKey: string; nonce: string };
 }
 
-/** Sets a new password with the recovery key, and replaces the recovery key with a new one. */
+/** An account's new X-Wing public key, and the X25519 one it replaces. */
+export interface KeyPairUpgrade {
+	publicKey: string;
+	legacyPublicKey: string;
+}
+
+/**
+ * Sets a new password with the recovery key, and replaces the recovery key with a new one. With
+ * `upgrade`, an account from before X-Wing gets its X-Wing key pair too.
+ */
 export async function resetWithRecoveryKey(body: {
 	username: string;
 	recoveryAuthKey: string;
 	newAuthKey: string;
+	/** Of the private key that's sent: with an upgrade, the new one. */
+	publicKey: string;
 	privateKey: string;
 	salt: string;
 	nonce: string;
 	kdfIterations: number;
 	newRecoveryKey: SealedRecoveryKey;
+	upgrade?: KeyPairUpgrade;
 }) {
 	await postJson('/api/recovery/reset', body);
+}
+
+/**
+ * Upgrades an account from before X-Wing to its X-Wing key pair, with the new private key
+ * encrypted with the password, and with a new recovery key if the user has one. Needs the current
+ * password's auth key. Other sessions end, and MCP grants go.
+ */
+export async function upgradeKeyPair(
+	body: KeyPairUpgrade & {
+		currentAuthKey: string;
+		privateKey: string;
+		salt: string;
+		nonce: string;
+		kdfIterations: number;
+		recoveryKey: SealedRecoveryKey | null;
+	}
+) {
+	const response = await postJson('/api/user/keys', body);
+	return (await response.json()) as { appsDisconnected: number };
 }
 
 export function signOut() {

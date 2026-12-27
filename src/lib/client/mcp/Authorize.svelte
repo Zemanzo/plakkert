@@ -4,8 +4,9 @@
 	import { DEFAULT_MCP_PERMISSIONS, type McpPermissions, type McpTagFilter } from '#lib/mcp.js';
 	import { getUnlockedSession } from '../auth/Session';
 	import Button from '../components/Button.svelte';
-	import { decodeKey } from '../cryptography/PrivateKey';
+	import { encodeKey } from '../cryptography/PrivateKey';
 	import { db } from '../Database';
+	import { publicKeyOf } from '../serialization/Serialize';
 	import { loadTagNames } from '../tags/TagsCRUD';
 	import { clientRedirect, wrapKeyForGrant } from './Grant';
 	import { sealTagFilter } from './Permissions';
@@ -33,12 +34,20 @@
 
 	const query = location.search.slice(1);
 
-	/** The signed-in user's keys, from this device. */
+	/**
+	 * The signed-in user's keys, from this tab. The public key is the private key's, rather than
+	 * the one stored on this device: the server checks that it's still the account's, as another
+	 * device may have upgraded the keys since this one logged in.
+	 */
 	async function userKeys() {
 		const session = getUnlockedSession();
 		const user = session && (await db.users.get(session.userId));
 		return user && session
-			? { id: user.id, publicKey: decodeKey(user.publicKey), privateKey: session.privateKey }
+			? {
+					id: user.id,
+					publicKey: await publicKeyOf(session.privateKey),
+					privateKey: session.privateKey
+				}
 			: null;
 	}
 
@@ -134,6 +143,7 @@
 				body: JSON.stringify({
 					query,
 					wrappedKey,
+					publicKey: encodeKey(keys.publicKey),
 					secretHash,
 					permissions,
 					tagFilter: permissions.read ? await sealTagFilter(filterTags, keys.publicKey) : null

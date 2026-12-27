@@ -1,7 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { buildSearchText, htmlToText, normalizeForSearch } from '#lib/client/search/Search.js';
 import type { McpNote } from './notes';
 import { countBy, findNotes, matchesWords, queryWords, type NoteQuery } from './search';
+
+// What this imports opens the database: an empty one in memory, not the one on disk.
+vi.mock('$app/env', () => ({ building: true }));
+vi.mock('$app/env/private', () => ({ DATABASE_URL: ':memory:' }));
 
 const searchTextOf = (html: string, tags: string[] = []) =>
 	buildSearchText(normalizeForSearch(htmlToText(html)), tags);

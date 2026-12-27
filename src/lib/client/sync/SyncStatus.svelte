@@ -4,6 +4,9 @@
 	import CloudOffIcon from '@iconify-svelte/lucide/cloud-off';
 	import CloudUploadIcon from '@iconify-svelte/lucide/cloud-upload';
 	import RefreshIcon from '@iconify-svelte/lucide/refresh-cw';
+	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
+	import { logout } from '../auth/Account';
 	import { syncEngine } from './Sync.svelte';
 
 	const pending = $derived(syncEngine.pendingChanges);
@@ -17,6 +20,8 @@
 				return pending ? `Offline · ${unsynced}` : 'Offline';
 			case 'signed-out':
 				return 'Not syncing: log in again';
+			case 'outdated-keys':
+				return 'Log in again to keep syncing';
 			case 'error':
 				return 'Sync failed';
 			default:
@@ -24,7 +29,17 @@
 		}
 	});
 
-	const hasProblem = $derived(syncEngine.status === 'error' || syncEngine.status === 'signed-out');
+	const outdatedKeys = $derived(syncEngine.status === 'outdated-keys');
+	const hasProblem = $derived(
+		syncEngine.status === 'error' || syncEngine.status === 'signed-out' || outdatedKeys
+	);
+
+	/** The account's keys were replaced on another device: logging in again gets them here. */
+	async function onclick() {
+		if (!outdatedKeys) return syncEngine.retry();
+		await logout();
+		await goto(resolve('/login'), { replace: true });
+	}
 </script>
 
 <!-- On narrow screens only the icon is shown; the label stays available to screen readers and as
@@ -32,8 +47,8 @@
 <button
 	class="syncStatus"
 	class:hasProblem
-	title={`${label} · Sync now`}
-	onclick={() => syncEngine.retry()}
+	title={outdatedKeys ? label : `${label} · Sync now`}
+	{onclick}
 >
 	{#if syncEngine.status === 'syncing'}
 		<RefreshIcon class="spinning" width="20px" aria-hidden="true" />

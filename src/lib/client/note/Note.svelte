@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Editor } from '@tiptap/core';
 	import { getContext, untrack } from 'svelte';
 	import ArrowLeftIcon from '@iconify-svelte/lucide/arrow-left';
 	import CheckIcon from '@iconify-svelte/lucide/check';
@@ -8,8 +9,10 @@
 	import type { HistoryVersion } from '../history/NoteHistory';
 	import NoteHistoryDialog from '../history/NoteHistoryDialog.svelte';
 	import { formatEdited, formatFullTime, formatVersionTime } from './EditedTime';
+	import FormattingBar from '../editor/FormattingBar.svelte';
 	import NotePreview from '../editor/NotePreview.svelte';
 	import RichTextComposer from '../editor/RichTextComposer.svelte';
+	import UndoButtons from '../editor/UndoButtons.svelte';
 	import { toasts } from '../components/ToastStore.svelte';
 	import {
 		daysUntilDeleted,
@@ -76,7 +79,11 @@
 	const isHidden = $derived(hidden(entry.tags));
 	const hiddenMessage = $derived(entry.hiddenMessage);
 	const showsHidden = $derived(isHidden && !isFocused);
-	const { hideTagsOfHiddenNotes: hideTags, moveCheckedItemsDown } = preferencesOf(user);
+	const {
+		hideTagsOfHiddenNotes: hideTags,
+		moveCheckedItemsDown,
+		showFormattingBar
+	} = preferencesOf(user);
 	const shownTags = $derived(showsHidden && hideTags ? [] : tagNames);
 	const allTags = $derived(store.tags.map((tag) => tag.name));
 	const keepsHistory = $derived(store.keepsHistory(note));
@@ -97,6 +104,8 @@
 	let editorContent = $state(untrack(() => note.data.content));
 	// Bumped to recreate the editor when the content changed elsewhere.
 	let editorRevision = $state(0);
+	/** The editor of the open note. */
+	let editor = $state.raw<Editor>();
 	// On a touch screen, focusing the editor brings up the keyboard, which is in the way when
 	// reading a note. Only new, empty notes are focused right away there.
 	const autofocus = $derived(!isTouchScreen || htmlToText(note.data.content) === '');
@@ -206,7 +215,6 @@
 	let floatTop = $state('0');
 	let floatWidth = $state('0');
 	let floatHeight = $state('0');
-	let placeholderHeight = $state(0);
 
 	$effect(() => {
 		if (isFocused) {
@@ -220,7 +228,6 @@
 		if (!containerElement) return;
 
 		const rect = containerElement.getBoundingClientRect();
-		placeholderHeight = rect.height;
 
 		// Phase 1: pin element at its current viewport position (no visual jump)
 		floatLeft = rect.left + 'px';
@@ -338,7 +345,7 @@
 </script>
 
 {#if isFloating}
-	<div bind:this={placeholder} class="placeholder" style="height: {placeholderHeight}px"></div>
+	<div bind:this={placeholder} class="placeholder"></div>
 {/if}
 <!-- svelte-ignore a11y_click_events_have_key_events -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -378,6 +385,9 @@
 						{formatEdited(note.updatedAt)}
 					</time>
 				</span>
+				{#if canEdit}
+					<UndoButtons {editor} />
+				{/if}
 				{#if keepsHistory}
 					<button
 						class="historyButton"
@@ -412,6 +422,7 @@
 					focused
 					{autofocus}
 					{moveCheckedItemsDown}
+					bind:editor
 					initialContent={editorContent}
 					onUpdateData={(htmlContent) => save({ ...currentData, content: htmlContent })}
 				/>
@@ -450,6 +461,9 @@
 			</div>
 		{/if}
 		{#if isFocused}
+			{#if canEdit && showFormattingBar}
+				<FormattingBar {editor} />
+			{/if}
 			<NoteOptions
 				noteId={id}
 				{noteKey}
@@ -539,6 +553,7 @@
 	.placeholder {
 		min-width: min(350px, 100%);
 		max-width: 500px;
+		height: var(--note-height);
 		background: #0003;
 		border-radius: var(--radius-sm);
 	}
@@ -546,7 +561,8 @@
 	.container {
 		min-width: min(350px, 100%);
 		max-width: 500px;
-		height: 250px;
+		/* From NotesGrid. Not 100%: that becomes the height of the screen when the note is opened. */
+		height: var(--note-height);
 		display: flex;
 		align-items: center;
 		justify-content: center;
@@ -656,6 +672,10 @@
 	}
 
 	.edited {
+		min-width: 0;
+		margin-right: var(--spacing-sm);
+		overflow: hidden;
+		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
 
@@ -716,6 +736,15 @@
 		div[role='button'] {
 			padding-inline: 0;
 			padding: var(--spacing-xs) var(--spacing-sm);
+		}
+
+		/* There's too little padding for the buttons at both ends to stick out into. */
+		.noteHeader {
+			margin-right: 0;
+		}
+
+		.back {
+			margin-left: 0;
 		}
 	}
 </style>

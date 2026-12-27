@@ -119,7 +119,6 @@ export function decryptNote(
 	try {
 		noteKey = crypto.openNoteKey(
 			new Uint8Array(Buffer.from(row.noteKey, 'base64')),
-			caller.publicKey,
 			caller.privateKey
 		);
 	} catch {

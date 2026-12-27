@@ -5,9 +5,11 @@ import {
 	expect,
 	logIn,
 	newNote,
+	note,
 	openNote,
 	openedNote,
 	settingsRow,
+	syncNow,
 	test,
 	uniqueName,
 	url
@@ -102,6 +104,45 @@ test('"Stay logged in" keeps the notes unlocked after closing the app', async ({
 	});
 });
 
+test('long notes are taller, unless that is turned off on the device', async ({ app }) => {
+	const username = uniqueName('tall');
+	const { page } = await app.register(username);
+	await newNote(page, 'Short');
+	await newNote(page, `Long${'\nmore'.repeat(12)}`);
+	await syncNow(page);
+	const height = async (on: Page, text: string) =>
+		Math.round((await note(on, text).boundingBox())!.height);
+
+	await test.step('by default, they are', async () => {
+		await expect.poll(() => height(page, 'Long')).toBe(508);
+		expect(await height(page, 'Short')).toBe(250);
+	});
+
+	await test.step('turned off, they are like any other note, also after reloading', async () => {
+		await changeSetting(page, 'Taller long notes', false);
+		await page.goto(url('/'));
+		await expect.poll(() => height(page, 'Long')).toBe(250);
+		await page.reload();
+		await expect.poll(() => height(page, 'Long')).toBe(250);
+		expect(await height(page, 'Short')).toBe(250);
+		await syncNow(page);
+	});
+
+	await test.step('but not on another device', async () => {
+		const other = await app.login(username);
+		await syncNow(other.page);
+		await expect.poll(() => height(other.page, 'Long')).toBe(508);
+		await other.page.goto(url('/settings'));
+		await expect(other.page.getByLabel('Taller long notes')).toBeChecked();
+	});
+
+	await test.step('and it can be turned on again', async () => {
+		await changeSetting(page, 'Taller long notes', true);
+		await page.goto(url('/'));
+		await expect.poll(() => height(page, 'Long')).toBe(508);
+	});
+});
+
 test('on a narrow screen, notes can be shown two side by side', async ({ app }) => {
 	const { page } = await app.register(uniqueName('columns'), {
 		viewport: { width: 390, height: 760 }
@@ -142,7 +183,8 @@ test('on a narrow screen, notes can be shown two side by side', async ({ app }) 
 });
 
 test('checked items can move to the bottom of their checklist', async ({ app }) => {
-	const { page } = await app.register(uniqueName('checked'));
+	const username = uniqueName('checked');
+	const { page } = await app.register(username);
 	await newNote(page, 'Groceries\n[ ] Milk\nBread\nEggs');
 	const items = openedNote(page).locator('ul[data-type="taskList"] > li');
 	const check = (text: string) => items.filter({ hasText: text }).locator('input').click();
@@ -155,7 +197,7 @@ test('checked items can move to the bottom of their checklist', async ({ app }) 
 		await closeNote(page);
 	});
 
-	await test.step('with the setting, they move down, and back up when unchecked', async () => {
+	await test.step('with the setting, they move down, and back when unchecked', async () => {
 		await changeSetting(page, 'Move checked items down', true);
 		await page.goto(url('/'));
 		await openNote(page, 'Groceries');
@@ -164,15 +206,30 @@ test('checked items can move to the bottom of their checklist', async ({ app }) 
 		await check('Bread');
 		await expect(items).toHaveText([/Eggs/, /Milk/, /Bread/]);
 		await check('Bread');
-		await expect(items).toHaveText([/Eggs/, /Bread/, /Milk/]);
+		await expect(items).toHaveText([/Bread/, /Eggs/, /Milk/]);
 		await closeNote(page);
 	});
 
 	await test.step('and the note is saved that way', async () => {
 		await page.reload();
 		await openNote(page, 'Groceries');
-		await expect(items).toHaveText([/Eggs/, /Bread/, /Milk/]);
+		await expect(items).toHaveText([/Bread/, /Eggs/, /Milk/]);
 		await expect(items.filter({ hasText: 'Milk' }).locator('input')).toBeChecked();
+		await closeNote(page);
+		await syncNow(page);
+	});
+
+	await test.step('another device knows where they were too', async () => {
+		const other = await app.login(username);
+		await syncNow(other.page);
+		// Settings like this one aren't synced.
+		await changeSetting(other.page, 'Move checked items down', true);
+		await other.page.goto(url('/'));
+		await openNote(other.page, 'Groceries');
+		const otherItems = openedNote(other.page).locator('ul[data-type="taskList"] > li');
+		await expect(otherItems).toHaveText([/Bread/, /Eggs/, /Milk/]);
+		await otherItems.filter({ hasText: 'Milk' }).locator('input').click();
+		await expect(otherItems).toHaveText([/Milk/, /Bread/, /Eggs/]);
 	});
 });
 

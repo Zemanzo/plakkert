@@ -3,16 +3,23 @@
 // hash of a separate auth key derived from it, to tell whether the recovery key is right before
 // it hands over that encrypted private key. See `src/lib/server/recovery.ts`.
 //
-// It's random rather than chosen, so it needs no slow key derivation to be hard to guess: 160 bits
-// can't be brute forced, not even by the server.
+// It's random rather than chosen, so it needs no slow key derivation to be hard to guess: 256 bits
+// can't be brute forced, not even by the server, and not with a quantum computer either, which
+// would halve that to 128. Keys made before were 160 bits; they still work until replaced.
 
 import { encodeKey } from './PrivateKey';
 
 /** Crockford's base32: no I, L, O or U, so it reads back without mixing up letters and digits. */
 const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
-const SECRET_BYTES = 20;
-/** 160 bits are 32 characters, shown as 8 groups of 4. */
-const KEY_LENGTH = (SECRET_BYTES * 8) / 5;
+const SECRET_BYTES = 32;
+/** Recovery keys made before they were 256 bits, which are still accepted. */
+const LEGACY_SECRET_BYTES = 20;
+/** Characters for a secret: 5 bits each, the last one padded with zeros. */
+const lengthFor = (secretBytes: number) => Math.ceil((secretBytes * 8) / 5);
+/** 256 bits are 52 characters, shown as 13 groups of 4; 160 bits were 32, in 8 groups. */
+const SECRET_BYTES_BY_LENGTH = new Map(
+	[SECRET_BYTES, LEGACY_SECRET_BYTES].map((bytes) => [lengthFor(bytes), bytes])
+);
 const GROUP_LENGTH = 4;
 
 /** Like the auth key's salt prefix: what's derived for one purpose never matches another. */
@@ -34,6 +41,8 @@ function toBase32(secret: Uint8Array) {
 			bits -= 5;
 		}
 	}
+	// What's left fills the last character, padded with zeros.
+	if (bits > 0) text += ALPHABET[(value << (5 - bits)) & 31];
 	return text;
 }
 
@@ -55,9 +64,10 @@ export function parseRecoveryKey(text: string) {
 		.replace(/[\s-]/g, '')
 		.replace(/O/g, '0')
 		.replace(/[IL]/g, '1');
-	if (normalized.length !== KEY_LENGTH) return null;
+	const secretBytes = SECRET_BYTES_BY_LENGTH.get(normalized.length);
+	if (!secretBytes) return null;
 
-	const secret = new Uint8Array(SECRET_BYTES);
+	const secret = new Uint8Array(secretBytes);
 	let bits = 0;
 	let value = 0;
 	let index = 0;
@@ -71,6 +81,8 @@ export function parseRecoveryKey(text: string) {
 			bits -= 8;
 		}
 	}
+	// The padding of the last character is zeros, so a typo there isn't taken for another key.
+	if (bits > 0 && (value & ((1 << bits) - 1)) !== 0) return null;
 	return secret;
 }
 

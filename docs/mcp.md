@@ -51,7 +51,8 @@ connected before there were permissions can still read everything, as before, an
   deleting a tag leaves it in them, so an app limited to it doesn't get to see more.
 - That does mean that while a user has MCP on, the server sees the notes an app uses, so they're
   only as safe as the server is during those requests. Turning MCP off, or disconnecting an app,
-  deletes its copy of the key.
+  deletes its copy of the key. So does upgrading an account's keys to X-Wing (see
+  [encryption](encryption.md)): the copy is of the old private key, so apps are connected again.
 - An app only ever sees the notes of the user who approved it: every request is answered by a new
   MCP server for just that user. Responses aren't cached, requests from pages on other sites are
   refused, and registration, tokens and MCP requests are rate limited. Registration allows 20

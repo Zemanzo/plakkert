@@ -2,7 +2,7 @@ import { and, eq, gte, inArray, max, sql } from 'drizzle-orm';
 import { keepsPrevious, versionsToDrop } from '#lib/history.js';
 import { db } from './db/index';
 import { noteHistory, notes, noteVersions, userNotes } from './db/schema';
-import { changeStamp, isClientTime } from './notes';
+import { changeStamp, isClientTime, usesCurrentKey } from './notes';
 
 // Note history on the server. The server keeps the note as it was before each session of editing
 // (see `keepsPrevious`), and stores versions that devices made themselves, e.g. while offline.
@@ -115,6 +115,7 @@ interface StoredNote {
 	content: unknown;
 	createdAt: Date;
 	updatedAt: Date;
+	keyGeneration: number;
 }
 
 /**
@@ -139,7 +140,12 @@ export function keepPreviousVersion(
 	if (mode === 'auto' && !keepsPrevious(previous, changedAt.getTime(), latestAt)) return;
 
 	tx.insert(noteVersions)
-		.values({ noteId: stored.id, updatedAt: stored.updatedAt, content: stored.content as Buffer })
+		.values({
+			noteId: stored.id,
+			updatedAt: stored.updatedAt,
+			content: stored.content as Buffer,
+			keyGeneration: stored.keyGeneration
+		})
 		.onConflictDoNothing()
 		.run();
 	thinOut(tx, stored.id);
@@ -147,7 +153,8 @@ export function keepPreviousVersion(
 
 /**
  * The outcome of storing a version a device made: 200 when it's stored, or was already; 409 when
- * the owner doesn't keep history (anymore), or has turned it off and on since it was made.
+ * the owner doesn't keep history (anymore), or has turned it off and on since it was made, or
+ * when it was encrypted with a key from before the note's key was rotated.
  */
 export type VersionStatus = 200 | 400 | 403 | 404 | 409 | 410;
 
@@ -159,13 +166,19 @@ export function storeVersion(
 	tx: Transaction,
 	userId: string,
 	noteId: string,
-	{ content, updatedAt, since }: Record<string, unknown>
+	{ content, updatedAt, since, keyGeneration }: Record<string, unknown>
 ): VersionStatus {
 	if (typeof content !== 'string' || content.length === 0) return 400;
 	if (!isClientTime(updatedAt) || typeof since !== 'number') return 400;
+	if (keyGeneration !== undefined && !Number.isSafeInteger(keyGeneration)) return 400;
 
 	const access = tx
-		.select({ owner: notes.owner, deletedAt: notes.deletedAt, permissions: userNotes.permissions })
+		.select({
+			owner: notes.owner,
+			deletedAt: notes.deletedAt,
+			keyGeneration: notes.keyGeneration,
+			permissions: userNotes.permissions
+		})
 		.from(userNotes)
 		.innerJoin(notes, eq(userNotes.noteId, notes.id))
 		.where(and(eq(userNotes.userId, userId), eq(userNotes.noteId, noteId)))
@@ -174,9 +187,15 @@ export function storeVersion(
 	if (access.deletedAt) return 410;
 	if (access.permissions !== 'edit') return 403;
 	if (historySince(access.owner, tx) !== since) return 409;
+	if (!usesCurrentKey(keyGeneration, access.keyGeneration)) return 409;
 
 	tx.insert(noteVersions)
-		.values({ noteId, updatedAt: new Date(updatedAt), content: Buffer.from(content, 'base64') })
+		.values({
+			noteId,
+			updatedAt: new Date(updatedAt),
+			content: Buffer.from(content, 'base64'),
+			keyGeneration: access.keyGeneration
+		})
 		.onConflictDoNothing()
 		.run();
 	thinOut(tx, noteId);
@@ -203,7 +222,11 @@ export function listVersions(userId: string, noteId: string) {
 		// Versions that aren't kept anymore go first, as they could be weeks old by now.
 		thinOut(tx, noteId);
 		const versions = tx
-			.select({ updatedAt: noteVersions.updatedAt, content: noteVersions.content })
+			.select({
+				updatedAt: noteVersions.updatedAt,
+				content: noteVersions.content,
+				keyGeneration: noteVersions.keyGeneration
+			})
 			.from(noteVersions)
 			.where(
 				and(
@@ -215,9 +238,10 @@ export function listVersions(userId: string, noteId: string) {
 			.all();
 		return {
 			since,
-			versions: versions.map(({ updatedAt, content }) => ({
+			versions: versions.map(({ updatedAt, content, keyGeneration }) => ({
 				updatedAt: updatedAt.getTime(),
-				content: (content as Buffer).toString('base64')
+				content: (content as Buffer).toString('base64'),
+				keyGeneration
 			}))
 		};
 	});

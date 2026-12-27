@@ -8,7 +8,12 @@
 	import { page } from '$app/state';
 	import { tick } from 'svelte';
 	import { localUser } from '#lib/client/User.svelte.js';
-	import { afterLogin, getUnlockedSession, keepUnlockedSession } from '#lib/client/auth/Session.js';
+	import {
+		afterLogin,
+		getUnlockedSession,
+		hasUnsavedRecoveryKey,
+		keepUnlockedSession
+	} from '#lib/client/auth/Session.js';
 	import { applyTheme, preferencesOf } from '#lib/client/settings/Preferences.js';
 	import { syncEngine } from '#lib/client/sync/Sync.svelte.js';
 
@@ -32,6 +37,10 @@
 			goto(resolve('/login') + (next ? `?next=${encodeURIComponent(next)}` : ''), {
 				replace: true
 			});
+		} else if (session && hasUnsavedRecoveryKey()) {
+			// A new recovery key from logging in, which the login page shows until the user saved it:
+			// their old one no longer works.
+			if (routeId !== '/login') goto(resolve('/login'), { replace: true });
 		} else if (session && routeId === '/login') {
 			const next = afterLogin(page.url.searchParams.get('next'));
 			// eslint-disable-next-line svelte/no-navigation-without-resolve -- checked by afterLogin

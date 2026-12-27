@@ -2,6 +2,7 @@ import { and, eq, ne } from 'drizzle-orm';
 import { auth } from './auth';
 import { db } from './db/index';
 import { account, session, user } from './db/schema';
+import { hasPublicKey, isPublicKeyField, KEYS_CHANGED } from './keys';
 
 /** Auth keys are 32 bytes in base64; anything much longer is a mistake. Like Better Auth's limit. */
 const MAX_AUTH_KEY_LENGTH = 128;
@@ -18,6 +19,11 @@ const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 export interface PasswordChange {
 	currentAuthKey: string;
 	newAuthKey: string;
+	/**
+	 * The public key of the private key that's encrypted, which must still be the account's: see
+	 * `hasPublicKey`.
+	 */
+	publicKey: string;
 	privateKey: string;
 	salt: string;
 	nonce: string;
@@ -26,6 +32,11 @@ export interface PasswordChange {
 
 /** The private key encrypted with a new password, and how. */
 export type PasswordKeys = Pick<PasswordChange, 'privateKey' | 'salt' | 'nonce' | 'kdfIterations'>;
+
+/** Checks the public key of the private key a request encrypts, or says what's wrong. */
+export function parsePublicKey(body: Record<string, unknown>): string | { problem: string } {
+	return isPublicKeyField(body.publicKey) ? body.publicKey : { problem: 'publicKey is required' };
+}
 
 export const isAuthKey = (value: unknown): value is string =>
 	typeof value === 'string' && value.length > 0 && value.length <= MAX_AUTH_KEY_LENGTH;
@@ -42,9 +53,11 @@ export function parsePasswordChange(body: unknown): PasswordChange | { problem: 
 	const { currentAuthKey, newAuthKey } = body;
 	if (!isAuthKey(currentAuthKey)) return { problem: 'currentAuthKey is required' };
 	if (!isAuthKey(newAuthKey)) return { problem: 'newAuthKey is required' };
+	const publicKey = parsePublicKey(body);
+	if (typeof publicKey !== 'string') return publicKey;
 	const keys = parsePasswordKeys(body);
 	if ('problem' in keys) return keys;
-	return { currentAuthKey, newAuthKey, ...keys };
+	return { currentAuthKey, newAuthKey, publicKey, ...keys };
 }
 
 /** Checks the private key encrypted with a new password, returning it, or what's wrong with it. */
@@ -113,6 +126,9 @@ export async function checkAuthKey(
  * Other sessions are ended, so devices that are logged in elsewhere have to log in with the new
  * password. The session that made the change stays. With the same auth key, only the private key
  * is replaced, e.g. when it's encrypted again with stronger settings, and sessions stay.
+ *
+ * Only if the account's keys are still those of the private key that was encrypted: if another
+ * device upgraded them meanwhile, this one would replace the new private key with the old one.
  */
 export async function changePassword(
 	userId: string,
@@ -128,13 +144,14 @@ export async function changePassword(
 	const newHash = isNewPassword ? await password.hash(change.newAuthKey) : credential.password;
 
 	const changed = db.transaction((tx) => {
+		if (!hasPublicKey(tx, userId, change.publicKey)) return 'keys-changed';
 		// Only if the password is still the one that was checked, in case it changed meanwhile.
 		const updated = tx
 			.update(account)
 			.set({ password: newHash })
 			.where(and(eq(account.id, credential.id), eq(account.password, credential.password)))
 			.run();
-		if (updated.changes !== 1) return false;
+		if (updated.changes !== 1) return 'password-changed';
 
 		const { privateKey, salt, nonce, kdfIterations } = change;
 		tx.update(user)
@@ -146,9 +163,10 @@ export async function changePassword(
 				.where(and(eq(session.userId, userId), ne(session.id, currentSessionId)))
 				.run();
 		}
-		return true;
+		return 'changed';
 	});
-	if (!changed) {
+	if (changed === 'keys-changed') return KEYS_CHANGED;
+	if (changed === 'password-changed') {
 		return {
 			status: 409,
 			body: { message: 'The password was changed meanwhile', code: 'PASSWORD_CHANGED' }

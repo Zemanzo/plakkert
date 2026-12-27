@@ -3,10 +3,14 @@ export interface Preferences {
 	theme: 'light' | 'dark' | 'system';
 	/** Shows two notes side by side on narrow screens, where there's otherwise room for one. */
 	twoColumnsOnNarrowScreens: boolean;
+	/** Shows notes with a lot of content twice as tall. */
+	tallLongNotes: boolean;
 	/** Hides the tags of hidden notes too, while they're closed, as tags can tell what they're about. */
 	hideTagsOfHiddenNotes: boolean;
 	/** Moves checklist items to the bottom of their list when they're checked. */
 	moveCheckedItemsDown: boolean;
+	/** Shows the row of formatting buttons below an open note. Markdown and shortcuts work either way. */
+	showFormattingBar: boolean;
 	/** Stays logged in after closing the app, rather than only while it's open. See `Session.ts`. */
 	stayLoggedIn: boolean;
 }
@@ -14,8 +18,10 @@ export interface Preferences {
 export const defaultPreferences = {
 	theme: 'system',
 	twoColumnsOnNarrowScreens: false,
+	tallLongNotes: true,
 	hideTagsOfHiddenNotes: false,
 	moveCheckedItemsDown: false,
+	showFormattingBar: true,
 	stayLoggedIn: false
 } as const satisfies Preferences;
 

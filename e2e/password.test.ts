@@ -187,7 +187,7 @@ async function legacySignUp(username: string, password: string) {
 	};
 }
 
-test('an older account’s key is encrypted again at login, without logging out other devices', async ({
+test('an older account gets X-Wing keys at login, and its other devices log in again', async ({
 	app
 }) => {
 	const username = uniqueName('legacy');
@@ -211,8 +211,13 @@ test('an older account’s key is encrypted again at login, without logging out 
 	await expect
 		.poll(async () => (await fetchFromPage(page, '/api/user')).body.kdfIterations)
 		.toBe(KDF_ITERATIONS);
-	// The first device's session, from signing up, is still there.
-	expect((await fetchFromPage(first.page, '/api/user')).status).toBe(200);
+	// An X-Wing public key (a version byte and 1216 bytes), which kept the X25519 one.
+	const { body: user } = await fetchFromPage(page, '/api/user');
+	expect(Buffer.from(user.publicKey, 'base64')).toHaveLength(1217);
+	expect(user.legacyPublicKey).toBe(body.publicKey);
+	// The first device's session, from signing up, ended: its private key can't open what's sealed
+	// with the new one.
+	expect((await fetchFromPage(first.page, '/api/user')).status).toBe(401);
 
 	await newNote(page, 'Written with the upgraded key');
 	await waitSynced(page);

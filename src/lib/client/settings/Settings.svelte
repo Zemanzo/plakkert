@@ -153,6 +153,18 @@
 					</div>
 					<div class="preferenceItem">
 						<div>
+							<label for="pref-tallLongNotes">Taller long notes</label>
+							<p>Show notes with a lot of content twice as tall.</p>
+						</div>
+						<input
+							id="pref-tallLongNotes"
+							class="themedCheckbox"
+							type="checkbox"
+							bind:checked={settings.tallLongNotes}
+						/>
+					</div>
+					<div class="preferenceItem">
+						<div>
 							<label for="pref-hideTags">Hide the tags of hidden notes</label>
 						</div>
 						<input
@@ -167,7 +179,7 @@
 							<label for="pref-moveChecked">Move checked items down</label>
 							<p>
 								When you check an item in a checklist, move it to the bottom of the list. Unchecking
-								it moves it back up.
+								it moves it back to where it was.
 							</p>
 						</div>
 						<input
@@ -175,6 +187,21 @@
 							class="themedCheckbox"
 							type="checkbox"
 							bind:checked={settings.moveCheckedItemsDown}
+						/>
+					</div>
+					<div class="preferenceItem">
+						<div>
+							<label for="pref-formattingBar">Show formatting buttons</label>
+							<p>
+								Show buttons for bold, lists, links and more below an open note. Markdown and
+								keyboard shortcuts work either way.
+							</p>
+						</div>
+						<input
+							id="pref-formattingBar"
+							class="themedCheckbox"
+							type="checkbox"
+							bind:checked={settings.showFormattingBar}
 						/>
 					</div>
 				</div>

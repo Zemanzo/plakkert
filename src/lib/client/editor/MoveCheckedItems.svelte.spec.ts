@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { Editor } from '@tiptap/core';
+import { closeHistory } from '@tiptap/pm/history';
 import { extensions } from './Extensions';
 import { MoveCheckedItems } from './MoveCheckedItems';
 
@@ -56,6 +57,87 @@ describe('moving checked items down', () => {
 		edit(list(item('A', true), item('B', true)));
 		toggle('B');
 		expect(items()).toEqual(['B', 'A ✓']);
+	});
+
+	it('moves an item back to where it was, also after closing the note', () => {
+		const first = edit(list(item('A'), item('B'), item('C'), item('D')));
+		toggle('B');
+		toggle('A');
+		expect(items()).toEqual(['C', 'D', 'B ✓', 'A ✓']);
+
+		const html = first.getHTML();
+		first.destroy();
+		document.body.replaceChildren();
+		const reopened = edit(html);
+		expect(reopened.getHTML()).toBe(html);
+		toggle('B');
+		expect(items()).toEqual(['B', 'C', 'D', 'A ✓']);
+		toggle('A');
+		expect(items()).toEqual(['A', 'B', 'C', 'D']);
+		// Nothing is left of it in the note.
+		expect(reopened.getHTML()).not.toContain('data-position');
+	});
+
+	it('undoes and redoes checking and unchecking in one step each', () => {
+		// With the empty line at the end, which the first edit would otherwise add.
+		const editor = edit(list(item('A'), item('B'), item('C')) + '<p></p>');
+		const original = editor.getHTML();
+		toggle('A');
+		const checked = editor.getHTML();
+		editor.commands.undo();
+		expect(editor.getHTML()).toBe(original);
+		editor.commands.redo();
+		expect(editor.getHTML()).toBe(checked);
+
+		editor.view.dispatch(closeHistory(editor.state.tr));
+		toggle('A');
+		expect(editor.getHTML()).toBe(original);
+		editor.commands.undo();
+		expect(editor.getHTML()).toBe(checked);
+		toggle('A');
+		expect(items()).toEqual(['A', 'B', 'C']);
+	});
+
+	it('keeps the caret in an item that moves back', () => {
+		const editor = edit(list(item('One'), item('Two'), item('Three')));
+		toggle('One');
+		// In between the letters of the item that was moved down.
+		let pos = 0;
+		editor.state.doc.descendants((node, at) => {
+			if (node.text === 'One') pos = at + 2;
+		});
+		editor.commands.setTextSelection(pos);
+		toggle('One');
+		expect(items()).toEqual(['One', 'Two', 'Three']);
+		const { selection } = editor.state;
+		expect(selection.$from.parent.textContent).toBe('One');
+		expect(selection.$from.parentOffset).toBe(2);
+	});
+
+	it('gives the new item no position when an item is split', () => {
+		const editor = edit(list(item('A'), item('B')));
+		toggle('A');
+		editor.commands.focus('end');
+		editor.state.doc.descendants((node, at) => {
+			if (node.text === 'A') editor.commands.setTextSelection(at + 1);
+		});
+		editor.commands.splitListItem('taskItem');
+		expect(editor.getHTML().match(/data-position/g)).toHaveLength(1);
+	});
+
+	it('forgets where an item was when it is unchecked while turned off', () => {
+		let enabled = true;
+		const element = document.body.appendChild(document.createElement('div'));
+		editor = new Editor({
+			element,
+			extensions: [...extensions, MoveCheckedItems.configure({ enabled: () => enabled })],
+			content: list(item('A'), item('B'), item('C'))
+		});
+		toggle('A');
+		enabled = false;
+		toggle('A');
+		expect(items()).toEqual(['B', 'C', 'A']);
+		expect(editor.getHTML()).not.toContain('data-position');
 	});
 
 	it('leaves items that are already in place', () => {

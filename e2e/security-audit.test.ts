@@ -18,6 +18,7 @@ import {
 	url
 } from './helpers';
 import { connect, MCP_URL, rpc, token } from './mcpClient';
+import { loadKeys } from '../src/lib/keys';
 
 // Security audit, 2026-11-26. Each test asserts the SAFE behavior, so it fails while the problem
 // it's about is still there. Each is marked with test.fail so CI stays green meanwhile; once a
@@ -56,9 +57,10 @@ async function encryptJson(value: unknown, noteKey: Uint8Array) {
 	return combined;
 }
 
+/** Seals for a public key as the app does: with X-Wing, or X25519 for an older account. */
 async function seal(noteKey: Uint8Array, publicKey: string) {
-	const s = await sodium();
-	return b64(s.crypto_box_seal(noteKey, new Uint8Array(Buffer.from(publicKey, 'base64'))));
+	const keys = await loadKeys();
+	return b64(keys.seal(noteKey, new Uint8Array(Buffer.from(publicKey, 'base64'))));
 }
 
 /** Creates a note with any id, through the batch endpoint, as the app would encrypt it. */

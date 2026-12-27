@@ -22,11 +22,7 @@ export async function loadTagNames(
 		rows.map(async ({ encryptedKey, tags }) => {
 			if (!tags) return;
 			try {
-				const noteKey = await decryptNoteKey(
-					encryptedKey,
-					user.publicKeyUint8,
-					user.decodedPrivateKey
-				);
+				const noteKey = await decryptNoteKey(encryptedKey, user.decodedPrivateKey);
 				for (const tag of userTags(await decryptTags(tags, noteKey))) names.add(tag);
 			} catch (error) {
 				// The notes view leaves out these tags as well.
