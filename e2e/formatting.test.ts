@@ -126,6 +126,27 @@ test('a second-level heading takes the same room as a title', async ({ app }) =>
 	expect(await layout()).toEqual(title);
 });
 
+test('a short note doesn’t scroll, whatever it starts with', async ({ app }) => {
+	const { page } = await app.register(uniqueName('scroll'));
+	await newNote(page, 'Short');
+	await openNote(page, 'Short');
+	await editor(page).click();
+
+	for (const [name, selector] of [
+		['Heading 1', 'h1'],
+		['Heading 2', 'h2'],
+		['Heading 3', 'h3'],
+		['Code block', 'pre']
+	]) {
+		await button(page, name).click();
+		await expect(editor(page).locator(selector)).toHaveText('Short');
+		const overflow = await editor(page).evaluate(
+			({ parentElement: section }) => section!.scrollHeight - section!.clientHeight
+		);
+		expect.soft(overflow, name).toBe(0);
+	}
+});
+
 test('the formatting buttons can be turned off in the settings', async ({ app }) => {
 	const { page } = await app.register(uniqueName('noformat'));
 	await newNote(page, 'Plain');
