@@ -4,6 +4,7 @@ import { MCP, ORIGIN } from '$app/env/private';
 import { auth } from '#lib/server/auth.js';
 import { startThinningOut } from '#lib/server/history.js';
 import { isMcpPath } from '#lib/server/mcp/paths.js';
+import { SHARE_ACTION, SHARE_PATH } from '#lib/shareTarget.js';
 import { svelteKitHandler } from 'better-auth/svelte-kit';
 
 /** Endpoints that take forms from other sites: they don't use cookies, so CSRF doesn't apply. */
@@ -33,6 +34,12 @@ export const init: ServerInit = () => {
 // endpoint and the OAuth metadata. Those check `locals.user` themselves, or a bearer token for
 // MCP; Better Auth handles `/api/auth`.
 export const handle: Handle = async ({ event, resolve }) => {
+	// Sharing into the app is handled by the service worker, so what's shared doesn't come here. If
+	// the browser lost the service worker, it does: it isn't read, and the page tells to try again.
+	if (event.request.method === 'POST' && event.url.pathname === SHARE_ACTION) {
+		return new Response(null, { status: 303, headers: { location: SHARE_PATH } });
+	}
+
 	// Like SvelteKit's, not while developing, where the origin may differ from ORIGIN.
 	if (!building && !dev && isCrossSiteForm(event.request, event.url.pathname)) {
 		return new Response(`Cross-site ${event.request.method} form submissions are forbidden`, {
