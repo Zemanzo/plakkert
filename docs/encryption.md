@@ -59,6 +59,11 @@
   decided by their times and sizes, which the server sees anyway, so it can thin them out without
   reading them. Whether a user keeps history is stored as is, so the server knows which notes to
   keep versions of.
+- Text shared into the installed app from another app is posted to `/share/receive` by the browser. The
+  service worker answers that itself, so it isn't sent to the server, and keeps the text in memory
+  until the page has encrypted it. That only takes the user's public key, so it also works while
+  the app is locked. If the browser removed the service worker but still has the app installed, the
+  post does reach the server, which doesn't read or store it, and the app asks to share it again.
 - Searching happens in the browser, on the decrypted notes, so it also works offline.
 - Sharing a note seals its key ring with the recipient's public key, so the server never sees it.
   The recipient's public key is fetched from the server and not verified, so this relies on the

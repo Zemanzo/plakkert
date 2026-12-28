@@ -96,7 +96,14 @@ it, until the note is closed.
 
 ## Phones
 
-Two notes side by side on phones, if you prefer (in the settings).
+- Two notes side by side on phones, if you prefer (in the settings).
+- **Sharing into Plakkert**: once it's installed as an app (from Chrome or another Chromium
+  browser; not on iPhones and iPads, where Safari doesn't support this), Plakkert is in the list
+  when you share text or a link from another app, which makes a new note of it.
+  - It's encrypted on your phone like any other note: the app's service worker takes what's shared
+    before it would go to the server. It works offline too.
+  - While Plakkert is locked, the note is saved for the account that was used last on the phone, and
+    is there once you log in. That account has to have been used on the phone before.
 
 ## Importing from Google Keep
 

@@ -19,7 +19,8 @@
 
 	let { children } = $props();
 
-	const PUBLIC_ROUTES: (string | null)[] = ['/login', '/register', '/recover'];
+	// Sharing into the app also works while it's locked: see the page.
+	const PUBLIC_ROUTES: (string | null)[] = ['/login', '/register', '/recover', '/share'];
 
 	$effect(() => {
 		// Pages are a static shell, so access is decided here: only a user that has unlocked their
