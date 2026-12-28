@@ -97,7 +97,7 @@ it, until the note is closed.
 ## Phones
 
 Two notes side by side on phones, if you prefer (in the settings). On Android, the status bar takes
-on the color of the open note.
+on the color of the open note in browsers that support it. Firefox doesn't: there it stays yellow.
 
 ## Importing from Google Keep
 
