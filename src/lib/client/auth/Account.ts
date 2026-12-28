@@ -19,6 +19,7 @@ import { localUser } from '../User.svelte';
 import {
 	changePassword,
 	changePasswordAndKey,
+	deleteServerAccount,
 	fetchRecoveryKeyCreatedAt,
 	fetchServerUser,
 	signInUsername,
@@ -30,8 +31,10 @@ import {
 	verifyTotp,
 	type ServerUser
 } from './AuthApi';
+import { forgetUser } from './ForgetUser';
 import {
 	clearUnlockedSession,
+	forgetLastUsername,
 	getPendingRecoveryKey,
 	getUnlockedSession,
 	setLastUsername,
@@ -40,7 +43,7 @@ import {
 	updateSessionAuthKey
 } from './Session';
 
-/** Thrown when changing the password, if the current password that was entered is wrong. */
+/** Thrown when changing the password or deleting the account, if the current password that was entered is wrong. */
 export class WrongPasswordError extends Error {}
 
 /**
@@ -609,5 +612,54 @@ export async function logout() {
 		await signOut();
 	} catch (error) {
 		console.warn('Could not end the server session', error);
+	}
+}
+
+/**
+ * Deletes the logged-in user's account for good: everything of theirs on the server, and then on
+ * this device, which is logged out. This requires a connection to the server. The user's other
+ * devices can't sync or log in anymore, but keep what they have, still encrypted.
+ *
+ * @returns Whether this device was cleared too. The account is gone either way.
+ */
+export async function deleteAccount(password: string): Promise<{ deviceCleared: boolean }> {
+	const session = getUnlockedSession();
+	if (!session) throw new Error('Log in again to delete your account.');
+	// The server session may be another account's, e.g. one that logged in in another tab.
+	const user = await fetchServerUser();
+	if (user.id !== session.userId) throw new Error('Log in again to delete your account.');
+
+	try {
+		await deleteServerAccount(await deriveAuthKey(password, user.username));
+	} catch (error) {
+		if (error instanceof ApiError && error.code === 'INVALID_PASSWORD') {
+			throw new WrongPasswordError('The password is wrong.');
+		}
+		// If only the response got lost, the account is gone, and the session with it.
+		const mayBeDeleted = !(error instanceof ApiError && error.status < 500);
+		if (!mayBeDeleted || !(await isServerSessionGone())) throw error;
+	}
+
+	// A sync that's still running has to end first, or it could store something again.
+	await logout();
+	await syncEngine.finished();
+	localUser.init(undefined);
+	forgetLastUsername(user.username);
+	try {
+		await forgetUser(user.id);
+		return { deviceCleared: true };
+	} catch (error) {
+		console.error('Could not clear this device', error);
+		return { deviceCleared: false };
+	}
+}
+
+/** Whether the server says there's no session anymore, rather than not answering. */
+async function isServerSessionGone() {
+	try {
+		await fetchServerUser();
+		return false;
+	} catch (error) {
+		return error instanceof ApiError && error.status === 401;
 	}
 }

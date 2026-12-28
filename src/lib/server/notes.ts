@@ -243,6 +243,10 @@ export function isClientTime(value: unknown, now = Date.now()): value is number 
  * transaction, so the checks and the write can't interleave with another
  * request for the same note (better-sqlite3 transactions are synchronous).
  *
+ * Without a `noteKey`, it only updates: a note that doesn't exist is a 404. The app leaves it out
+ * for notes of others, so that an edit made offline doesn't bring a note back as the editor's own
+ * after its owner deleted their account, which leaves no tombstone.
+ *
  * If the owner keeps history, the note as it was stored is kept as a version when a session of
  * editing starts, or always with `keepPrevious: 'always'`. See `keepPreviousVersion`.
  */
@@ -265,9 +269,9 @@ export function writeNote(
 
 	if (!userNote) {
 		const existing = tx.select({ id: notes.id }).from(notes).where(eq(notes.id, noteId)).get();
-		if (existing) return { status: 404, message: 'Not found' };
+		if (existing || noteKey === undefined) return { status: 404, message: 'Not found' };
 		if (typeof noteKey !== 'string') {
-			return { status: 400, message: 'noteKey is required when creating a note' };
+			return { status: 400, message: 'noteKey must be base64' };
 		}
 		if (!isClientTime(createdAt)) return { status: 400, message: 'createdAt is required' };
 		if (!usesCurrentKey(keyGeneration, 0)) {

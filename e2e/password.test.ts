@@ -265,11 +265,13 @@ test('every password field can show what’s typed', async ({ app }) => {
 	// The export's zip.
 	await expect(page.locator('.passwordInput')).toHaveCount(1);
 	expect(await checkShowPassword(page)).toBe(1);
-	// Changing the password, the recovery key, and two-factor authentication, each in a dialog.
+	// Changing the password, the recovery key, two-factor authentication, and deleting the account,
+	// each in a dialog.
 	for (const [row, button, count] of [
 		['Password', 'Change', 3],
 		['Recovery key', 'Manage', 1],
-		['Two-factor authentication', 'Set up', 1]
+		['Two-factor authentication', 'Set up', 1],
+		['Delete account', 'Delete', 1]
 	] as const) {
 		await settingsRow(page, row).getByRole('button', { name: button, exact: true }).click();
 		const dialog = page.getByRole('dialog');

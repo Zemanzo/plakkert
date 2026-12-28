@@ -139,6 +139,11 @@ export async function changePasswordAndKey(body: {
 	});
 }
 
+/** Deletes the account and everything of the user's on the server. Needs the current auth key. */
+export async function deleteServerAccount(currentAuthKey: string) {
+	await postJson('/api/user/delete', { currentAuthKey });
+}
+
 /** A recovery key as the server keeps it: its auth key, and the private key encrypted with it. */
 export interface SealedRecoveryKey {
 	recoveryAuthKey: string;

@@ -10,6 +10,7 @@
 	import { localUser } from '#lib/client/User.svelte.js';
 	import {
 		afterLogin,
+		clearUnlockedSession,
 		getUnlockedSession,
 		hasUnsavedRecoveryKey,
 		keepUnlockedSession
@@ -46,6 +47,15 @@
 			// eslint-disable-next-line svelte/no-navigation-without-resolve -- checked by afterLogin
 			goto(next ?? resolve('/(notes)'), { replace: true });
 		}
+	});
+
+	$effect(() => {
+		// The account was deleted in another tab, which cleared this device: lock this tab too.
+		if (!localUser.isMissing) return;
+		syncEngine.stop();
+		clearUnlockedSession();
+		localUser.init(undefined);
+		goto(resolve('/login'), { replace: true });
 	});
 
 	// Like an app, the history is at most two entries deep: all notes, and the section that is open,

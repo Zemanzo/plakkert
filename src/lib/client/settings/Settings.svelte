@@ -10,6 +10,7 @@
 	import { prepareImport, saveImport } from '../import/ImportNotes';
 	import type { ImportPlan } from '../import/ImportPlan';
 	import { tagHref } from '../tags/TagLinks';
+	import AccountDeletion from './AccountDeletion.svelte';
 	import BackupSettings from './BackupSettings.svelte';
 	import ExportAll from './ExportAll.svelte';
 	import HistorySettings from './HistorySettings.svelte';
@@ -224,6 +225,7 @@
 					<PasswordSettings username={localUser.data.username} />
 					<RecoveryKeySettings username={localUser.data.username} />
 					<TwoFactorSettings username={localUser.data.username} />
+					<AccountDeletion username={localUser.data.username} />
 				</div>
 				<div class="preferencesList">
 					<h2>Note history</h2>
