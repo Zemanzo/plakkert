@@ -96,7 +96,8 @@ it, until the note is closed.
 
 ## Phones
 
-Two notes side by side on phones, if you prefer (in the settings).
+Two notes side by side on phones, if you prefer (in the settings). On Android, the status bar takes
+on the color of the open note.
 
 ## Importing from Google Keep
 

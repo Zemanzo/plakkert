@@ -39,6 +39,7 @@
 	import { updateNoteData } from './NotesCRUD';
 	import NoteOptions from './NoteOptions.svelte';
 	import type { NoteEntry, NoteStore } from './NoteStore.svelte';
+	import { showThemeColor } from './ThemeColor';
 
 	let {
 		entry,
@@ -204,6 +205,10 @@
 			editorContent = data.content;
 			editorRevision++;
 		}
+	});
+
+	$effect(() => {
+		if (isFocused) return showThemeColor(color);
 	});
 
 	let containerElement = $state<HTMLDivElement | null>(null);
