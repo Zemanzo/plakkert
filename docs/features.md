@@ -80,8 +80,9 @@ the browser, so it also works offline.
 
 Ten note colors, and headings, bold, italics, underline, strikethrough, links, lists, checklists,
 quotes, inline code and code blocks: with the buttons below an open note (on touch screens, while
-typing; they can be turned off in the settings), Markdown, or keyboard shortcuts. Changes can be undone and redone with the buttons above
-it, until the note is closed.
+typing; they can be turned off in the settings), Markdown, or keyboard shortcuts. List items are nested
+with the indent and outdent buttons, which show while in a list, or with Tab and Shift+Tab. Changes
+can be undone and redone with the buttons above the note, until it's closed.
 
 ## Accounts
 

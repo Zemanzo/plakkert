@@ -202,6 +202,32 @@ test('on a phone, formatting only shows while typing, and keeps the keyboard', a
 		await button(page, 'Code block').tap();
 	});
 
+	await test.step('list items can be nested, without a Tab key', async () => {
+		await expect(button(page, 'Indent')).toHaveCount(0);
+		await button(page, 'Bullet list').tap();
+		// Nothing to nest the first item under, and trying keeps the keyboard.
+		await expect(button(page, 'Indent')).toHaveAttribute('aria-disabled', 'true');
+		await button(page, 'Indent').tap({ force: true });
+		await expect(editor(page)).toBeFocused();
+
+		// The caret goes to the end of the item.
+		await editor(page)
+			.locator('li p')
+			.evaluate((item) => getSelection()!.collapse(item, item.childNodes.length));
+		await page.keyboard.press('Enter');
+		await button(page, 'Indent').tap();
+		await page.keyboard.type('Nested');
+		await expect(editor(page).locator('li li')).toHaveText(['Nested']);
+		await expect(button(page, 'Outdent')).toBeInViewport({ ratio: 1 });
+		await button(page, 'Outdent').tap();
+		await expect(editor(page).locator('li li')).toHaveCount(0);
+		await expect(editor(page).locator('li')).toHaveText(['Phone note', 'Nested']);
+		await expect(button(page, 'Outdent')).toHaveAttribute('aria-disabled', 'true');
+		await expect(editor(page)).toBeFocused();
+		await button(page, 'Bullet list').tap();
+		await expect(button(page, 'Indent')).toHaveCount(0);
+	});
+
 	await test.step('and while typing a link', async () => {
 		await button(page, 'Link').tap();
 		const input = page.getByLabel('Link to');
