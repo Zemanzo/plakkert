@@ -14,7 +14,14 @@ import {
 import { signInUsername } from '../auth/AuthApi';
 import { getUnlockedSession } from '../auth/Session';
 import { runKeyUpkeep } from '../keys/KeyUpkeep';
-import { decryptNoteKey, publicKeyOf, reencryptForNoteKey } from '../serialization/Serialize';
+import {
+	decryptNoteData,
+	decryptNoteKey,
+	encryptNote,
+	publicKeyOf,
+	reencryptForNoteKey
+} from '../serialization/Serialize';
+import { conflictCopy, tellAboutCopy } from './Conflicts';
 import { mergeServerNote, mergeServerTags, type MergeAction, type TagsMergeAction } from './Merge';
 
 /** `outdated-keys`: the account's keys were replaced on another device, so log in again here. */
@@ -41,6 +48,8 @@ interface ServerNote {
 	deletedAt: string | null;
 	/** Since when the owner keeps the note's history, or null when they don't. */
 	historySince?: number | null;
+	/** With a refused change: whether others have the note too. */
+	shared?: boolean;
 	/** How often the note's key was rotated: `noteKey` holds as many earlier keys, up to 7. */
 	keyGeneration?: number;
 }
@@ -159,7 +168,7 @@ async function applyServerNote(
 	userId: string,
 	choose: (
 		local: Note<Uint8Array> | undefined,
-		server: { updatedAt: Date; deletedAt: Date | null }
+		server: { updatedAt: Date; deletedAt: Date | null; permissions: NotePermission }
 	) => MergeAction = mergeServerNote
 ) {
 	const createdAt = new Date(serverNote.createdAt);
@@ -167,7 +176,7 @@ async function applyServerNote(
 	const deletedAt = serverNote.deletedAt ? new Date(serverNote.deletedAt) : null;
 	const historySince = serverNote.historySince ?? null;
 	const local = await db.notes.get(serverNote.id);
-	let action = choose(local, { updatedAt, deletedAt });
+	let action = choose(local, { updatedAt, deletedAt, permissions: serverNote.permissions });
 	if (
 		action === 'keep-local' &&
 		local &&
@@ -226,14 +235,143 @@ async function applyServerNote(
 	await updateAccess(serverNote, userId);
 }
 
-/** Clears the dirty flag, unless the note was changed again while it was being sent. */
+/**
+ * Clears the dirty flag. If the note was changed again while it was being sent, that change is
+ * still to be sent, and was made to what the server has now.
+ */
 async function markSynced(note: Note<Uint8Array>) {
 	await db.transaction('rw', db.notes, async () => {
 		const current = await db.notes.get(note.id);
-		if (current && current.updatedAt.getTime() === note.updatedAt.getTime()) {
-			await db.notes.update(note.id, { dirty: 0 });
+		if (!current) return;
+		if (current.updatedAt.getTime() === note.updatedAt.getTime()) {
+			await db.notes.update(note.id, { dirty: 0, base: undefined, sentAt: undefined });
+		} else if (current.dirty && current.sentAt?.includes(note.updatedAt.getTime())) {
+			await db.notes.update(note.id, {
+				base: { updatedAt: note.updatedAt, data: note.data },
+				sentAt: undefined
+			});
 		}
 	});
+}
+
+/** More versions than this were hardly sent without a response to any of them. */
+const MAX_SENT_AT = 100;
+
+/**
+ * Remembers which versions of the notes are about to be sent, in case the server stores one but
+ * its response is lost: then that isn't taken for a change from elsewhere.
+ */
+async function rememberSent(notes: Note<Uint8Array>[]) {
+	await db.transaction('rw', db.notes, async () => {
+		for (const { id, updatedAt } of notes) {
+			const current = await db.notes.get(id);
+			const sentAt = current?.sentAt ?? [];
+			if (!current?.dirty || current.base === undefined) continue;
+			if (sentAt.includes(updatedAt.getTime())) continue;
+			await db.notes.update(id, {
+				sentAt: [...sentAt, updatedAt.getTime()].slice(-MAX_SENT_AT)
+			});
+		}
+	});
+}
+
+/**
+ * Handles the server refusing a change to a note, as it has another version than the one the change
+ * was made to: merges the two, to send that instead. What doesn't fit together is kept in a copy.
+ *
+ * @returns Whether there's something to send (again).
+ */
+async function resolveConflict(noteId: string, serverNote: ServerNote, userId: string) {
+	const serverAt = new Date(serverNote.updatedAt);
+	const serverTime = serverAt.getTime();
+	// Nothing can be awaited in a transaction but the database, so the note may be changed here
+	// while it's being merged: then again.
+	for (;;) {
+		const local = await db.notes.get(noteId);
+		const isUnchanged = async () =>
+			(await db.notes.get(noteId))?.updatedAt.getTime() === local?.updatedAt.getTime();
+
+		if (!local?.dirty || local.deletedAt || local.base === undefined || !serverNote.content) {
+			// Changed by an app from before `base`: the last change wins, unless the note was edited
+			// again in the meantime, in which case that newer edit is pushed next time.
+			await db.transaction('rw', NOTE_TABLES, async () =>
+				applyServerNote(serverNote, userId, (current, server) =>
+					current && (current.deletedAt || current.updatedAt > server.updatedAt)
+						? 'keep-local'
+						: 'take-server'
+				)
+			);
+			return false;
+		}
+
+		const content = Uint8Array.fromBase64(serverNote.content);
+		const base = { updatedAt: serverAt, data: content };
+		if (local.base?.updatedAt.getTime() === serverTime || local.sentAt?.includes(serverTime)) {
+			// Nothing changed elsewhere: the server has the version this change was made to, but its
+			// key was rotated, or it's one that was sent from here.
+			const isSame = local.updatedAt.getTime() === serverTime;
+			const done = await db.transaction('rw', NOTE_TABLES, async () => {
+				if (!(await isUnchanged())) return false;
+				await db.notes.update(
+					noteId,
+					isSame
+						? { data: content, dirty: 0, base: undefined, sentAt: undefined }
+						: { base, sentAt: undefined }
+				);
+				await updateAccess(serverNote, userId);
+				return true;
+			});
+			if (done) return !isSame;
+			continue;
+		}
+
+		const privateKey = getUnlockedSession()?.privateKey;
+		if (!privateKey) throw new Error('The account is locked');
+		const ring = await decryptNoteKey(Uint8Array.fromBase64(serverNote.noteKey), privateKey);
+		const [mine, theirs, original] = await Promise.all([
+			decryptNoteData(local.data, ring),
+			decryptNoteData(content, ring),
+			// Encrypted with a key that's so old that it isn't kept anymore: then they can't be merged.
+			local.base ? decryptNoteData(local.base.data, ring).catch(() => null) : null
+		]);
+		// Loaded when it's needed: it brings the editor along, which other pages do without.
+		const { mergeNoteData } = await import('../note/MergeNotes');
+		// The last change is preferred, but text of someone else's isn't taken out of a shared note.
+		const isShared = serverNote.shared ?? serverNote.owner !== userId;
+		const prefer = !isShared && local.updatedAt > serverAt ? 'mine' : 'theirs';
+		const { data, leftOut } = mergeNoteData(original, mine, theirs, prefer);
+		const copy = leftOut && (await conflictCopy(leftOut, userId, noteId, ring));
+		const isTheirs = data === theirs;
+		const encrypted = isTheirs ? content : (await encryptNote(data, ring)).encryptedData;
+		const updatedAt = isTheirs
+			? serverAt
+			: new Date(Math.max(Date.now(), serverTime + 1, local.updatedAt.getTime() + 1));
+
+		const done = await db.transaction('rw', NOTE_TABLES, async () => {
+			if (!(await isUnchanged())) return false;
+			// Both stay in the history as they were, in case the merge isn't what the user wants.
+			await keepVersion(local, userId, updatedAt, 'always');
+			if (!isTheirs) {
+				await keepVersion({ ...local, ...base }, userId, updatedAt, 'always');
+			}
+			await db.notes.update(noteId, {
+				data: encrypted,
+				updatedAt,
+				...(isTheirs
+					? { dirty: 0, base: undefined, sentAt: undefined }
+					: { dirty: 1, base, sentAt: undefined })
+			});
+			await updateAccess(serverNote, userId);
+			if (copy) {
+				await db.notes.add(copy.note);
+				await db.noteKeys.add(copy.key);
+			}
+			return true;
+		});
+		if (!done) continue;
+		if (copy) tellAboutCopy();
+		return !isTheirs || copy !== null;
+	}
 }
 
 /** What the server responded to an update of a note or its tags: the status, and the body. */
@@ -245,22 +383,20 @@ interface PushOutcome {
 const errorMessage = (body: unknown) =>
 	(body as { message?: string } | null)?.message ?? 'Something went wrong';
 
-/** Handles what the server responded to an update of a note. */
+/**
+ * Handles what the server responded to an update of a note.
+ *
+ * @returns Whether there's something to send again.
+ */
 async function applyNoteOutcome(
 	note: Note<Uint8Array>,
 	userId: string,
 	{ status, body }: PushOutcome
-) {
+): Promise<boolean> {
 	if (status === 200) {
 		await markSynced(note);
 	} else if (status === 409) {
-		// The server has a version that is at least as new; take it, unless the note was edited
-		// again in the meantime, in which case that newer edit is pushed next time.
-		await db.transaction('rw', NOTE_TABLES, async () =>
-			applyServerNote(body as ServerNote, userId, (local, server) =>
-				local && local.updatedAt > server.updatedAt ? 'keep-local' : 'take-server'
-			)
-		);
+		return resolveConflict(note.id, body as ServerNote, userId);
 	} else if (status === 410) {
 		// Deleted on another device.
 		await db.transaction('rw', NOTE_TABLES, async () =>
@@ -280,6 +416,7 @@ async function applyNoteOutcome(
 	} else {
 		throw new ApiError(errorMessage(body), status);
 	}
+	return false;
 }
 
 /** Handles what the server responded to deleting a note. */
@@ -447,7 +584,9 @@ async function getPushItems(
 				noteKey: ownKey?.encryptedKey.toBase64(),
 				keyGeneration: generationOf(ownKey),
 				createdAt: note.createdAt.getTime(),
-				updatedAt: note.updatedAt.getTime()
+				updatedAt: note.updatedAt.getTime(),
+				// Left out for changes by an app from before this.
+				baseUpdatedAt: note.base === null ? null : note.base?.updatedAt.getTime()
 			}
 		};
 		item.size += content.length + 200;
@@ -509,8 +648,14 @@ function inBatches(items: PushItem[]) {
 /** Runs one push. On failure, keeps going, so one problematic note doesn't block the others. */
 type Attempt = (noteId: string, push: () => Promise<void>) => Promise<void>;
 
-/** Sends a batch of notes and tags, and handles what the server responded for each. */
+/**
+ * Sends a batch of notes and tags, and handles what the server responded for each.
+ *
+ * @returns Whether some have something to send again, as they were merged.
+ */
 async function pushBatch(batch: PushItem[], userId: string, attempt: Attempt) {
+	let again = false;
+	await rememberSent(batch.flatMap(({ note }) => (note ? [note.local] : [])));
 	const response = await fetchOrOffline('/api/notes/batch', {
 		method: 'POST',
 		headers: { 'content-type': 'application/json' },
@@ -559,23 +704,29 @@ async function pushBatch(batch: PushItem[], userId: string, attempt: Attempt) {
 		}
 		if (note && result?.note && result.note.status !== 200) {
 			const outcome = result.note;
-			await attempt(id, () => applyNoteOutcome(note.local, userId, outcome));
+			await attempt(id, async () => {
+				if (await applyNoteOutcome(note.local, userId, outcome)) again = true;
+			});
 		}
 		if (tags && result?.tags && result.tags.status !== 200) {
 			const outcome = result.tags;
 			await attempt(id, () => applyTagsOutcome(tags.local, userId, outcome));
 		}
 	}
+	return again;
 }
 
 /**
  * Sends all local changes to the server in batches, which is much faster than
  * one by one when there are many, e.g. after an import.
  *
+ * @param rounds How often to send what was merged with changes from elsewhere. Only if yet another
+ *   change comes in between does that take more than one; what's left is for the next sync.
  * @returns Whether every change was sent.
  */
-async function pushChanges(userId: string) {
+async function pushChanges(userId: string, rounds = 3): Promise<boolean> {
 	let succeeded = true;
+	let again = false;
 	const attempt: Attempt = async (noteId, push) => {
 		try {
 			await push();
@@ -594,8 +745,11 @@ async function pushChanges(userId: string) {
 	]);
 	const items = await getPushItems(userId, notes, noteKeys, versions);
 	for (const batch of inBatches(items)) {
-		await attempt(batch[0].id, () => pushBatch(batch, userId, attempt));
+		await attempt(batch[0].id, async () => {
+			if (await pushBatch(batch, userId, attempt)) again = true;
+		});
 	}
+	if (again && rounds > 0) return (await pushChanges(userId, rounds - 1)) && succeeded;
 	return succeeded;
 }
 

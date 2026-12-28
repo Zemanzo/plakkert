@@ -1,8 +1,5 @@
-import { getSchema } from '@tiptap/core';
-import { DOMParser as SchemaParser, DOMSerializer, type Schema } from '@tiptap/pm/model';
-import { extensions } from './Extensions';
-
-let schema: Schema | undefined;
+import { DOMSerializer } from '@tiptap/pm/model';
+import { parseNoteHtml } from './NoteDoc';
 
 /**
  * Turns a note's HTML into the DOM the editor would show, without creating an
@@ -13,10 +10,10 @@ let schema: Schema | undefined;
  * accepts comes through, which matters for notes shared by someone else.
  */
 export function renderNotePreview(html: string): DocumentFragment | HTMLElement {
-	schema ??= getSchema(extensions);
-	const inert = new DOMParser().parseFromString(html, 'text/html');
-	const doc = SchemaParser.fromSchema(schema).parse(inert.body);
-	const fragment = DOMSerializer.fromSchema(schema).serializeFragment(doc.content, { document });
+	const doc = parseNoteHtml(html);
+	const fragment = DOMSerializer.fromSchema(doc.type.schema).serializeFragment(doc.content, {
+		document
+	});
 
 	// An empty line would have no height, so blank lines would disappear. The editor puts a line
 	// break in them, so do the same. There's no placeholder: that's only shown while editing.

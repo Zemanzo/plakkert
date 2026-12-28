@@ -13,9 +13,22 @@ only ever stores ciphertext. See [How encryption works](encryption.md).
 
 ## Sync across devices
 
-Last write wins; deletions win over edits. Only what changed is fetched, and changes are sent in
-batches, so it stays quick with thousands of notes. Long lists of notes are shown a page at a time
-while scrolling.
+Only what changed is fetched, and changes are sent in batches, so it stays quick with thousands of
+notes. Long lists of notes are shown a page at a time while scrolling.
+
+A note that was changed in two places at once, e.g. on a phone that was offline, is merged: lines,
+list items and words that only one of them changed get that change, and what both added is all kept.
+An open note shows changes from elsewhere as they come in. This happens on your devices, as the
+server can't read notes.
+
+- If both changed the same words, the last change stays in the note, and the other version is kept
+  as a new note, tagged "Conflict copy". In a shared note, the text that is already there stays, and
+  the copy is only yours. When the color was changed on both, there's no copy.
+- A line that one changed and the other removed stays. Text that was moved on one device and changed
+  on the other can end up in both places.
+- For tags and settings, the last change wins, and deleting a note forever wins over edits.
+- An app that hasn't been reloaded since it was updated from before this still overwrites changes
+  it didn't know of.
 
 ## Sharing
 
@@ -60,8 +73,8 @@ history, where versions can be looked at and restored. Restoring keeps what it r
 be undone too.
 
 - A version is kept each time you start changing a note after a break of 10 minutes or more, and
-  at least every hour while you keep at it; also when an edit loses to a newer one from another
-  device, and before an MCP app changes a note. All versions are kept for a day, then one a day
+  at least every hour while you keep at it; also of both versions when changes from two devices are
+  merged, and before an MCP app changes a note. All versions are kept for a day, then one a day
   for a month, then one a week, up to 90 days, and at most 5 MB per note.
 - Versions are kept on the server and on the devices that made them, so the history also works
   offline. It's only fetched from the server when you open it, so syncing stays as quick.

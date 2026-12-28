@@ -40,7 +40,10 @@ describe('NoteStore', () => {
 		const changed = before.find((entry) => entry.note.id === changedId)!;
 		const unchanged = before.find((entry) => entry.note.id !== changedId)!;
 
-		await updateNoteData(changedId, { content: '<p>Changed</p>', meta }, changed.noteKey);
+		await updateNoteData(changedId, { content: '<p>Changed</p>', meta }, changed.noteKey, {
+			from: { updatedAt: changed.note.updatedAt.getTime(), data: changed.note.data },
+			userId: user.id
+		});
 		const after = await entriesWhere(store, (entries) =>
 			entries.some((entry) => entry.note.data.content === '<p>Changed</p>')
 		);

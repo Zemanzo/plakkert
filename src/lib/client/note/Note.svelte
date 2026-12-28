@@ -9,6 +9,7 @@
 	import type { HistoryVersion } from '../history/NoteHistory';
 	import NoteHistoryDialog from '../history/NoteHistoryDialog.svelte';
 	import { formatEdited, formatFullTime, formatVersionTime } from './EditedTime';
+	import { replaceContent } from '../editor/ReplaceContent';
 	import FormattingBar from '../editor/FormattingBar.svelte';
 	import NotePreview from '../editor/NotePreview.svelte';
 	import RichTextComposer from '../editor/RichTextComposer.svelte';
@@ -36,7 +37,7 @@
 		unarchiveNote
 	} from './NoteActions';
 	import { shownNoteColor } from './NoteColors';
-	import { updateNoteData } from './NotesCRUD';
+	import { updateNoteData, type ShownVersion } from './NotesCRUD';
 	import NoteOptions from './NoteOptions.svelte';
 	import type { NoteEntry, NoteStore } from './NoteStore.svelte';
 
@@ -97,9 +98,16 @@
 	// The note prop is re-read from IndexedDB after every save, so it can lag behind what was just
 	// typed. Edits therefore build on the data as last saved here, rather than on the prop.
 	let currentData: NoteData = untrack(() => note.data);
-	// Versions (updatedAt) saved here that may still come back from IndexedDB. Any other version
-	// was written elsewhere, e.g. by sync, and replaces what is shown, even if it's older.
-	let ownVersions = [untrack(() => note.updatedAt.getTime())];
+	/** The version of the note that what is shown here, and being changed, was made from. */
+	let shown: ShownVersion = untrack(() => ({
+		updatedAt: note.updatedAt.getTime(),
+		data: note.data
+	}));
+	/**
+	 * The version (updatedAt) that was saved here last, until it comes back from IndexedDB: what
+	 * comes back before that is older.
+	 */
+	let awaited: number | null = null;
 	let color = $state(untrack(() => note.data.meta.color));
 	let editorContent = $state(untrack(() => note.data.content));
 	// Bumped to recreate the editor when the content changed elsewhere.
@@ -114,6 +122,8 @@
 	const SAVE_DELAY_MS = 300;
 	let saveTimeout: ReturnType<typeof setTimeout> | undefined;
 	let hasUnsavedChanges = false;
+	/** Saves go one by one, as each builds on the one before. */
+	let saving: Promise<void> | null = null;
 
 	/** Saves the data shortly, once typing pauses, or right away if `now` is set. */
 	function save(data: NoteData, now = false) {
@@ -129,16 +139,38 @@
 		}
 	}
 
-	/** Always after the version saved last, so a save right after another isn't lost to it. */
-	const nextUpdatedAt = () => new Date(Math.max(Date.now(), (ownVersions.at(-1) ?? 0) + 1));
-
 	function saveNow() {
 		clearTimeout(saveTimeout);
-		if (!hasUnsavedChanges) return;
+		if (!hasUnsavedChanges) return saving;
 		hasUnsavedChanges = false;
-		const updatedAt = nextUpdatedAt();
-		ownVersions.push(updatedAt.getTime());
-		return updateNoteData(id, currentData, noteKey, { updatedAt, userId: user.id });
+		return saveData(currentData);
+	}
+
+	/** Stores the data once what's being saved already is. */
+	function saveData(data: NoteData, keepPrevious?: 'always') {
+		const previous = saving ?? Promise.resolve();
+		const current = previous
+			// If that failed, this has its changes too.
+			.catch(() => {})
+			.then(async () => {
+				const saved = await updateNoteData(id, data, noteKey, {
+					from: shown,
+					userId: user.id,
+					keepPrevious
+				});
+				if (!saved) return;
+				awaited = saved.updatedAt;
+				// If it was merged with a change from elsewhere, that's shown once it comes back. What's
+				// typed until then was still made from what was sent to be saved.
+				shown = { updatedAt: saved.data === data ? saved.updatedAt : null, data };
+			})
+			.finally(() => {
+				if (saving !== current) return;
+				saving = null;
+				showStored();
+			});
+		saving = current;
+		return current;
 	}
 
 	/**
@@ -147,18 +179,12 @@
 	 */
 	async function restoreVersion(version: HistoryVersion) {
 		await saveNow();
-		const updatedAt = nextUpdatedAt();
-		ownVersions.push(updatedAt.getTime());
 		currentData = version.data;
 		color = version.data.meta.color;
 		editorContent = version.data.content;
 		editorRevision++;
 		try {
-			await updateNoteData(id, version.data, noteKey, {
-				updatedAt,
-				userId: user.id,
-				keepPrevious: 'always'
-			});
+			await saveData(version.data, 'always');
 			toasts.show(`Restored the version of ${formatVersionTime(version.updatedAt)}.`);
 		} catch (error) {
 			console.error(error);
@@ -186,24 +212,37 @@
 		save({ ...currentData, meta: { ...currentData.meta, color: newColor } }, true);
 	}
 
-	$effect(() => {
+	/**
+	 * Shows the note as it is stored, if that was changed elsewhere, also while it's open. Changes
+	 * that weren't saved yet go first: saving merges them.
+	 */
+	function showStored() {
 		const { data, updatedAt } = note;
 		const version = updatedAt.getTime();
-		if (ownVersions.includes(version)) {
-			// Once the latest save is stored, earlier ones won't be read back anymore.
-			if (version === ownVersions.at(-1)) ownVersions = [version];
+		if (hasUnsavedChanges || saving) return;
+		if (awaited !== null && version < awaited) return;
+		awaited = null;
+		if (version === shown.updatedAt) return;
+		// Changing the text under a keyboard that is composing a word would garble it.
+		if (editor?.view.composing) {
+			editor.view.dom.addEventListener('compositionend', () => setTimeout(showStored), {
+				once: true
+			});
 			return;
 		}
-		// Don't replace what is being typed; the effect runs again once the note is closed.
-		if (isFocused && canEdit) return;
 
-		ownVersions = [version];
+		shown = { updatedAt: version, data };
 		currentData = data;
 		color = data.meta.color;
-		if (data.content !== untrack(() => editorContent)) {
+		if (data.content !== editorContent) {
 			editorContent = data.content;
-			editorRevision++;
+			if (editor) replaceContent(editor, data.content);
 		}
+	}
+
+	$effect(() => {
+		void note;
+		untrack(showStored);
 	});
 
 	let containerElement = $state<HTMLDivElement | null>(null);

@@ -195,7 +195,12 @@ export const usesCurrentKey = (keyGeneration: unknown, current: number) =>
 /** The outcome of a write, as an HTTP status, with the stored note where the client needs it. */
 export type WriteResult =
 	| { status: 200; body: Record<string, unknown> }
-	| { status: 409 | 410; note: UserNoteRow }
+	| {
+			status: 409 | 410;
+			note: UserNoteRow;
+			/** Whether others have the note too, when a change to its content was refused. */
+			shared?: boolean;
+	  }
 	| { status: 400 | 403 | 404 | 413; message: string }
 	| { status: 426; message: string; code: 'KEY_GENERATION_REQUIRED' };
 
@@ -236,12 +241,27 @@ export function isClientTime(value: unknown, now = Date.now()): value is number 
 	);
 }
 
+/** The refusal of a change to a note's content, with what the client needs to merge it. */
+function conflict(executor: Executor, note: UserNoteRow): WriteResult {
+	const other = executor
+		.select({ id: userNotes.id })
+		.from(userNotes)
+		.where(and(eq(userNotes.noteId, note.id), ne(userNotes.userId, note.owner)))
+		.limit(1)
+		.get();
+	return { status: 409, note, shared: other !== undefined };
+}
+
 /**
  * Creates or updates a note. Updates follow last-write-wins on `updatedAt`: an
  * update that is not newer than the stored note is rejected with 409, along
  * with the stored note so the client can take it instead. Run it in a
  * transaction, so the checks and the write can't interleave with another
  * request for the same note (better-sqlite3 transactions are synchronous).
+ *
+ * With `baseUpdatedAt`, the version the change was made to (null when the note is new), it's also
+ * rejected with 409 when the note has changed since, so the client can merge the two and send that.
+ * Apps from before that don't send it, and then only the times are compared.
  *
  * If the owner keeps history, the note as it was stored is kept as a version when a session of
  * editing starts, or always with `keepPrevious: 'always'`. See `keepPreviousVersion`.
@@ -250,13 +270,16 @@ export function writeNote(
 	tx: Transaction,
 	userId: string,
 	noteId: string,
-	{ content, noteKey, createdAt, updatedAt, keyGeneration }: Record<string, unknown>,
+	{ content, noteKey, createdAt, updatedAt, baseUpdatedAt, keyGeneration }: Record<string, unknown>,
 	{ keepPrevious = 'auto' }: { keepPrevious?: 'auto' | 'always' } = {}
 ): WriteResult {
 	if (typeof content !== 'string') return { status: 400, message: 'content is required' };
 	if (!isClientTime(updatedAt)) return { status: 400, message: 'updatedAt is required' };
 	if (keyGeneration !== undefined && !Number.isSafeInteger(keyGeneration)) {
 		return { status: 400, message: 'keyGeneration must be a whole number' };
+	}
+	if (baseUpdatedAt != null && !Number.isSafeInteger(baseUpdatedAt)) {
+		return { status: 400, message: 'baseUpdatedAt must be a time, or null' };
 	}
 	const updatedAtDate = new Date(updatedAt);
 	const contentBuffer = Buffer.from(content, 'base64');
@@ -304,9 +327,15 @@ export function writeNote(
 	// Encrypted with a key from before the note's key was rotated: the client takes the note's
 	// current key from the stored note, and sends its change again, encrypted with that.
 	if (!usesCurrentKey(keyGeneration, userNote.keyGeneration)) {
-		return { status: 409, note: userNote };
+		return conflict(tx, userNote);
 	}
-	if (updatedAtDate <= userNote.updatedAt) return { status: 409, note: userNote };
+	const storedAt = userNote.updatedAt.getTime();
+	if (updatedAt === storedAt && contentBuffer.equals(userNote.content as Buffer)) {
+		// Sent again, as the client didn't get the response the first time.
+		return { status: 200, body: { id: noteId, updatedAt: userNote.updatedAt } };
+	}
+	if (updatedAt <= storedAt) return conflict(tx, userNote);
+	if (baseUpdatedAt !== undefined && baseUpdatedAt !== storedAt) return conflict(tx, userNote);
 
 	keepPreviousVersion(tx, userNote, updatedAtDate, keepPrevious);
 	const updated = tx
@@ -369,7 +398,7 @@ export function writeTags(
 /** The JSON a single write responds with: what was stored, or the note that won, or an error. */
 export function writeResultJson(result: WriteResult) {
 	if (result.status === 200) return result.body;
-	if ('note' in result) return toNoteJson(result.note);
+	if ('note' in result) return { ...toNoteJson(result.note), shared: result.shared };
 	if ('code' in result) return { message: result.message, code: result.code };
 	return { message: result.message };
 }
