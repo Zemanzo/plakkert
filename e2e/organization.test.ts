@@ -237,3 +237,27 @@ test('notes have colors', async ({ app }) => {
 	await closeNote(page);
 	await expect(note(page, 'Colorful note')).toHaveCSS('background-color', 'rgb(176, 140, 242)');
 });
+
+test('the theme color is that of the open note', async ({ app }) => {
+	const { page } = await app.register(uniqueName('themecolor'));
+	const themeColor = page.locator('meta[name="theme-color"]');
+	await expect(themeColor).toHaveAttribute('content', '#ffca30');
+	await newNote(page, 'Colorful note');
+	await openNote(page, 'Colorful note');
+	await clickNoteButton(page, 'Pick color');
+	await page.locator('#colorSelection label[title=Purple]').click();
+	await expect(themeColor).toHaveAttribute('content', '#b08cf2');
+	await closeNote(page);
+	await expect(themeColor).toHaveAttribute('content', '#ffca30');
+
+	await openNote(page, 'Colorful note');
+	await expect(themeColor).toHaveAttribute('content', '#b08cf2');
+
+	// Opening another note right from an open one.
+	await clickNoteButton(page, 'Clone');
+	await openedNote(page).waitFor();
+	await page.getByRole('button', { name: 'Open', exact: true }).click();
+	await expect(themeColor).toHaveAttribute('content', '#b08cf2');
+	await closeNote(page);
+	await expect(themeColor).toHaveAttribute('content', '#ffca30');
+});
