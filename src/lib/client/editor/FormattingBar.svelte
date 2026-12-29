@@ -8,6 +8,8 @@
 	import ItalicIcon from '@iconify-svelte/lucide/italic';
 	import LinkIcon from '@iconify-svelte/lucide/link';
 	import BulletListIcon from '@iconify-svelte/lucide/list';
+	import OutdentIcon from '@iconify-svelte/lucide/list-indent-decrease';
+	import IndentIcon from '@iconify-svelte/lucide/list-indent-increase';
 	import NumberedListIcon from '@iconify-svelte/lucide/list-ordered';
 	import ChecklistIcon from '@iconify-svelte/lucide/list-todo';
 	import CodeBlockIcon from '@iconify-svelte/lucide/square-code';
@@ -15,6 +17,7 @@
 	import QuoteIcon from '@iconify-svelte/lucide/text-quote';
 	import UnderlineIcon from '@iconify-svelte/lucide/underline';
 	import Button from '../components/Button.svelte';
+	import { canIndent, canOutdent, indentItems, isInList, outdentItems } from './IndentItems';
 	import { setLink } from './Links';
 	import { formatSelection } from './SelectContent';
 	import { watchEditor } from './WatchEditor';
@@ -47,10 +50,12 @@
 		toggle: Format['toggle']
 	): Format => ({ label, icon, isActive: (editor) => editor.isActive(name), toggle });
 
-	const FORMATS: Format[] = [
+	const LISTS: Format[] = [
 		format('Checklist', ChecklistIcon, 'taskList', (chain) => chain.toggleTaskList()),
 		format('Bullet list', BulletListIcon, 'bulletList', (chain) => chain.toggleBulletList()),
-		format('Numbered list', NumberedListIcon, 'orderedList', (chain) => chain.toggleOrderedList()),
+		format('Numbered list', NumberedListIcon, 'orderedList', (chain) => chain.toggleOrderedList())
+	];
+	const OTHERS: Format[] = [
 		heading(1, Heading1Icon),
 		heading(2, Heading2Icon),
 		heading(3, Heading3Icon),
@@ -63,10 +68,14 @@
 		format('Code block', CodeBlockIcon, 'codeBlock', (chain) => chain.toggleCodeBlock())
 	];
 
-	const active = $derived.by(() => {
+	/** Whether something goes for the editor as it is now. */
+	const check = (test: (editor: Editor) => boolean) => {
 		const current = watched();
-		return FORMATS.map((format) => !!current && format.isActive(current));
-	});
+		return !!current && test(current);
+	};
+	const inList = $derived(check(isInList));
+	const indentable = $derived(check(canIndent));
+	const outdentable = $derived(check(canOutdent));
 	const inLink = $derived(watched()?.isActive('link') ?? false);
 
 	let linkPopover = $state<HTMLDivElement>();
@@ -94,19 +103,45 @@
 	}
 </script>
 
+{#snippet formats(list: Format[])}
+	{#each list as { label, icon: Icon, isActive, toggle } (label)}
+		<button
+			aria-label={label}
+			title={label}
+			aria-pressed={check(isActive)}
+			onmousedown={keepFocus}
+			onclick={() => editor && toggle(formatSelection(editor)).run()}
+		>
+			<Icon width="20px" />
+		</button>
+	{/each}
+{/snippet}
+
 <div class="formatting">
 	<div class="buttons" role="toolbar" aria-label="Formatting">
-		{#each FORMATS as { label, icon: Icon, toggle }, i (label)}
+		{@render formats(LISTS)}
+		{#if inList}
+			<!-- Not `disabled`: pressing a disabled button would still take the focus out of the editor. -->
 			<button
-				aria-label={label}
-				title={label}
-				aria-pressed={active[i]}
+				aria-label="Outdent"
+				title="Outdent (Shift+Tab)"
+				aria-disabled={!outdentable}
 				onmousedown={keepFocus}
-				onclick={() => editor && toggle(formatSelection(editor)).run()}
+				onclick={() => editor && outdentItems(editor)}
 			>
-				<Icon width="20px" />
+				<OutdentIcon width="20px" />
 			</button>
-		{/each}
+			<button
+				aria-label="Indent"
+				title="Indent (Tab)"
+				aria-disabled={!indentable}
+				onmousedown={keepFocus}
+				onclick={() => editor && indentable && indentItems(editor)}
+			>
+				<IndentIcon width="20px" />
+			</button>
+		{/if}
+		{@render formats(OTHERS)}
 		<button
 			aria-label="Link"
 			title="Link"
@@ -200,6 +235,12 @@
 			&[aria-pressed='true'] {
 				color: #000;
 				background-color: #0000002b;
+			}
+
+			&[aria-disabled='true'] {
+				opacity: 0.4;
+				background: none;
+				cursor: default;
 			}
 
 			/* Inside the button, so the row doesn't cut it off. */
