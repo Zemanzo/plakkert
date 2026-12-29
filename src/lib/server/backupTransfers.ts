@@ -57,6 +57,15 @@ function find<T extends Transfer>(transfers: Map<string, T>, token: string, now 
 	return transfer;
 }
 
+/** Forgets a user's uploads and downloads, once their account is deleted. */
+export function forgetTransfers(userId: string) {
+	for (const transfers of [uploads, downloads]) {
+		for (const [token, transfer] of transfers) {
+			if (transfer.userId === userId) transfers.delete(token);
+		}
+	}
+}
+
 /** Starts an upload of a backup for the user, returning its token. */
 export function startUpload(userId: string, now = Date.now()) {
 	makeRoom(uploads, userId, now);

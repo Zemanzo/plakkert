@@ -21,6 +21,14 @@
   new password, with a new recovery key that replaces the old one. Every session ends. As with a
   password change, the key pair stays, so notes and shares do too. Without the password and the
   recovery key, the notes are lost: nobody else can decrypt them.
+- Deleting an account needs the current password's auth key too, so a stolen session can't do it.
+  The server deletes the user's row and everything that belongs to it, including the encrypted
+  private key, the recovery key's copy of it, and the user's notes with every sealed copy of their
+  keys, so also for the people they were shared with. Notes others shared with the user stay, and
+  as when sharing stops, their keys aren't changed. Then the app clears the private key and the
+  user's notes from the device. The server can't reach other devices: people's apps remove the
+  notes on their next sync, and the user's own other devices keep their copies, which the password
+  can still unlock offline, until the site's data is cleared there.
 - Two-factor authentication, when a user turns it on, guards logging in rather than the encryption:
   without a code from their authenticator app (or a backup code), knowing the password isn't
   enough to get a session, and with it the encrypted private key and the notes from the server.

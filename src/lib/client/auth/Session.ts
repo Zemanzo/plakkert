@@ -170,6 +170,15 @@ export function setLastUsername(username: string) {
 	}
 }
 
+/** Forgets the last username, if it's this one, e.g. once the account is deleted. */
+export function forgetLastUsername(username: string) {
+	try {
+		if (getLastUsername() === username) localStorage.removeItem(LAST_USERNAME_STORAGE_KEY);
+	} catch {
+		// Then it wasn't stored either.
+	}
+}
+
 /**
  * Where to go after logging in, if not to the notes: only back to an MCP client's sign-in page,
  * so a link to the login page can't send the user anywhere else.

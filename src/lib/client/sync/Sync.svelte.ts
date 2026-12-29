@@ -443,8 +443,9 @@ async function getPushItems(
 			local: note,
 			body: {
 				content,
-				// Only used when the note doesn't exist on the server yet.
-				noteKey: ownKey?.encryptedKey.toBase64(),
+				// Only used when the note doesn't exist on the server yet. Left out for notes of others:
+				// if those don't exist, their owner's account was deleted, and the note with it.
+				noteKey: note.ownerId === userId ? ownKey?.encryptedKey.toBase64() : undefined,
 				keyGeneration: generationOf(ownKey),
 				createdAt: note.createdAt.getTime(),
 				updatedAt: note.updatedAt.getTime()

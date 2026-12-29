@@ -50,7 +50,8 @@ Notes can be shared with other users, who can view or edit them.
   settings can hide their tags as well.
 
 Tags, archive, trash, order and hidden notes are per user: on a shared note, everyone organizes it
-their own way, and only deleting it forever from the trash deletes it for everyone.
+their own way. Only its owner deleting it forever from the trash, or deleting their account,
+deletes it for everyone.
 
 ## Note history
 
@@ -93,6 +94,17 @@ can be undone and redone with the buttons above the note, until it's closed.
   settings: nobody else can unlock your notes.
 - Optional two-factor authentication (in the settings): logging in on another device then also
   needs a code from an authenticator app, or one of 10 backup codes, each good for one login.
+- Deleting your account (in the settings) needs your password and a connection, and can't be
+  undone. It deletes everything of yours on the server: your notes with their history, your tags
+  and settings, your recovery key, and the access of MCP apps. This device is cleared too. Your
+  other devices can't sync or log in anymore, but what they had stays on them until you clear the
+  site's data in the browser.
+  - Notes you shared are deleted for the people you shared them with too, as when you delete a
+    note forever.
+  - Notes others shared with you stay theirs, with what you wrote in them. They only lose you as
+    someone they're shared with.
+  - To keep your notes, make a [backup](#backups) first, which can be restored into a new account,
+    or [export](#exporting) them.
 - Registration is invite-only by default; see [Self-hosting](self-hosting.md#registration).
 
 ## Phones

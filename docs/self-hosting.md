@@ -91,6 +91,12 @@ DELETE FROM two_factor WHERE user_id = (SELECT id FROM user WHERE username = 'th
 
 Make sure it's really them: this is all that stands between their password and their notes.
 
+## Deleted accounts
+
+Users can delete their own account in the settings, which deletes everything of theirs from the
+database right away. Copies of the database you made before that still have it, encrypted as it
+was, so don't keep those longer than you need.
+
 ## MCP
 
 With `MCP=on`, make sure `/.well-known/` reaches the app through the reverse proxy, as MCP clients
