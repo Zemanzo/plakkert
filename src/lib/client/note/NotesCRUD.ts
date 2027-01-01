@@ -1,26 +1,17 @@
-import { db, type NoteData, type NoteKey, type Note as NoteType } from '../Database';
-import { encryptNote, encryptTags, getNoteKey } from '../serialization/Serialize';
+import { db, type NoteData, type Note as NoteType } from '../Database';
+import { decryptNoteData, encryptNote } from '../serialization/Serialize';
+import { changedFields, conflictCopy, tellAboutCopy } from '../sync/Conflicts';
 import { syncEngine } from '../sync/Sync.svelte';
 import { forgetHistory, historyTables, keepVersion } from '../history/LocalHistory';
 import type { NoteTags } from '../tags/Tags';
 import { DEFAULT_NOTE_COLOR } from './NoteColors';
-import type { RuntimeUser } from '#lib/types.js';
+import { mergeNoteData } from './MergeNotes';
+import { prepareNotes, type NewNote, type NoteOwner } from './NewNotes';
+
+export type { NewNote } from './NewNotes';
 
 // Notes are only written to IndexedDB here, and marked dirty. The sync engine sends them to the
 // server in the background, so all of this also works offline.
-
-/** Only the user's id and public key are needed to add notes. */
-type NoteOwner = Pick<RuntimeUser, 'id' | 'publicKeyUint8'>;
-
-export interface NewNote {
-	data: NoteData;
-	/** Tags to give the note right away, e.g. the tag that is being viewed. */
-	tags?: NoteTags;
-	/** Defaults to now. Imported notes keep when they were written. */
-	createdAt?: Date;
-	/** Defaults to `createdAt`. */
-	updatedAt?: Date;
-}
 
 /**
  * Adds notes for the given user, all in one transaction. Generates a new note
@@ -30,33 +21,7 @@ export interface NewNote {
  * @returns The IDs of the new notes, in the same order.
  */
 export async function createNotes(user: NoteOwner, newNotes: NewNote[]) {
-	const now = new Date();
-	const records = await Promise.all(
-		newNotes.map(async ({ data, tags, createdAt = now, updatedAt = createdAt }) => {
-			const { noteKey, encryptedKey } = await getNoteKey(user.publicKeyUint8);
-			const { encryptedData } = await encryptNote(data, noteKey);
-			const encryptedTags = tags && (await encryptTags(tags, noteKey));
-
-			const note = {
-				id: crypto.randomUUID(),
-				ownerId: user.id,
-				data: encryptedData,
-				createdAt,
-				updatedAt,
-				dirty: 1
-			} satisfies NoteType<Uint8Array>;
-			const key = {
-				id: crypto.randomUUID(),
-				noteId: note.id,
-				userId: user.id,
-				encryptedKey,
-				permission: 'edit',
-				...(encryptedTags && { tags: encryptedTags, tagsUpdatedAt: now, tagsDirty: 1 })
-			} satisfies NoteKey;
-			return { note, key };
-		})
-	);
-
+	const records = await prepareNotes(user, newNotes);
 	await db.transaction('rw', [db.notes, db.noteKeys], async () => {
 		await db.notes.bulkAdd(records.map(({ note }) => note));
 		await db.noteKeys.bulkAdd(records.map(({ key }) => key));
@@ -82,30 +47,88 @@ export const createNote = async (
 	return id;
 };
 
+/** What the editor shows, and the version of the note it comes from. */
+export interface ShownVersion {
+	/** Null when it's no version as stored, so it always has to be compared. */
+	updatedAt: number | null;
+	data: NoteData;
+}
+
+export interface SavedNote {
+	/** `newData` itself, or merged with changes that were made elsewhere. */
+	data: NoteData;
+	updatedAt: number;
+}
+
 /**
  * Updates the content of an existing note. Encrypts the new content using the
  * provided decrypted note key and updates the note in the database.
  *
+ * If the note changed since the version the new content was made from, e.g. as a change from
+ * another device came in, the two are merged. Where they clash, one is kept in a copy.
+ *
  * With `userId`, the note as it was is kept in the user's history when a session of editing
  * starts, or always with `keepPrevious: 'always'`, if they keep history. See `keepVersion`.
+ *
+ * @param from The version the new content was made from.
+ * @returns What was saved, or null when the note is gone.
  */
 export const updateNoteData = async (
 	noteId: string,
 	newData: NoteData,
 	decryptedNoteKey: Uint8Array,
 	{
-		updatedAt = new Date(),
+		from,
 		userId,
 		keepPrevious = 'auto'
-	}: { updatedAt?: Date; userId?: string; keepPrevious?: 'auto' | 'always' } = {}
-) => {
-	const { encryptedData: encryptedNote } = await encryptNote(newData, decryptedNoteKey);
-	await db.transaction('rw', historyTables, async () => {
+	}: { from: ShownVersion; userId: string; keepPrevious?: 'auto' | 'always' }
+): Promise<SavedNote | null> => {
+	let data = newData;
+	let copy: Awaited<ReturnType<typeof conflictCopy>> | null = null;
+	let replaced = from.updatedAt;
+	// Nothing can be awaited in a transaction but the database, so the note may change while it's
+	// being merged and encrypted: then again. Mostly it hasn't changed, and is stored right away.
+	for (;;) {
+		if (replaced !== null) {
+			const { encryptedData } = await encryptNote(data, decryptedNoteKey);
+			const expected = replaced;
+			// Always after the version it replaces, also when that was made by a clock that's ahead.
+			const updatedAt = new Date(Math.max(Date.now(), expected + 1));
+			const saved = await db.transaction('rw', [...historyTables, db.noteKeys], async () => {
+				const current = await db.notes.get(noteId);
+				if (!current || current.deletedAt) return false;
+				if (current.updatedAt.getTime() !== expected) return false;
+				await keepVersion(current, userId, updatedAt, data === newData ? keepPrevious : 'always');
+				await db.notes.update(noteId, {
+					data: encryptedData,
+					updatedAt,
+					...changedFields(current)
+				});
+				if (copy) {
+					await db.notes.add(copy.note);
+					await db.noteKeys.add(copy.key);
+				}
+				return true;
+			});
+			if (saved) {
+				syncEngine.requestSync();
+				if (copy) tellAboutCopy();
+				return { data, updatedAt: updatedAt.getTime() };
+			}
+		}
+
 		const stored = await db.notes.get(noteId);
-		if (stored && userId) await keepVersion(stored, userId, updatedAt, keepPrevious);
-		await db.notes.update(noteId, { data: encryptedNote, updatedAt, dirty: 1 });
-	});
-	syncEngine.requestSync();
+		if (!stored || stored.deletedAt) return null;
+		replaced = stored.updatedAt.getTime();
+		const theirs = await decryptNoteData(stored.data, decryptedNoteKey);
+		// Text of someone else's isn't taken out of their note.
+		const prefer = stored.ownerId === userId ? 'mine' : 'theirs';
+		const merged = mergeNoteData(from.data, newData, theirs, prefer);
+		data = merged.data;
+		copy = merged.leftOut
+			? await conflictCopy(merged.leftOut, userId, noteId, decryptedNoteKey)
+			: null;
+	}
 };
 
 /**
@@ -121,7 +144,7 @@ export async function updateNotesColor(
 	color: string,
 	userId?: string
 ) {
-	const updatedAt = new Date();
+	const now = Date.now();
 	const changes = await Promise.all(
 		entries
 			.filter(({ note }) => note.data.meta.color !== color)
@@ -135,8 +158,13 @@ export async function updateNotesColor(
 		for (const { note, encryptedData } of changes) {
 			const current = await db.notes.get(note.id);
 			if (current?.updatedAt.getTime() !== note.updatedAt.getTime()) continue;
+			const updatedAt = new Date(Math.max(now, current.updatedAt.getTime() + 1));
 			if (userId) await keepVersion(current, userId, updatedAt);
-			await db.notes.update(note.id, { data: encryptedData, updatedAt, dirty: 1 });
+			await db.notes.update(note.id, {
+				data: encryptedData,
+				updatedAt,
+				...changedFields(current)
+			});
 			changed++;
 		}
 	});

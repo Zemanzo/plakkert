@@ -151,8 +151,8 @@ test('notes keep a history to go back to, also offline', async ({ app }) => {
 	});
 });
 
-test('an edit that loses to a newer one stays in the history', async ({ app }) => {
-	const username = uniqueName('lost');
+test('versions that were merged stay in the history', async ({ app }) => {
+	const username = uniqueName('merged');
 	const a = await app.register(username);
 	await setHistory(a.page, true);
 	await newNote(a.page, 'Plan');
@@ -166,14 +166,19 @@ test('an edit that loses to a newer one stays in the history', async ({ app }) =
 	await syncNow(a.page);
 	await b.context.setOffline(false);
 	await syncNow(b.page);
-	await expect(note(b.page, 'Plan from A')).toBeVisible();
-	// The version is sent with the next sync.
+	await expect(note(b.page, 'Plan from A from B')).toBeVisible();
 	await syncNow(b.page);
 
 	// On the other device, too.
-	await openHistory(a.page, 'Plan from A');
-	await expect(versionButtons(a.page)).toHaveCount(2);
-	await expect(historyDialog(a.page).locator('.preview')).toHaveText('Plan from B');
+	await syncNow(a.page);
+	await openHistory(a.page, 'Plan from A from B');
+	await expect(versionButtons(a.page)).toHaveCount(3);
+	const previews: string[] = [];
+	for (const i of [1, 2]) {
+		await versionButtons(a.page).nth(i).click();
+		previews.push(await historyDialog(a.page).locator('.preview').innerText());
+	}
+	expect(previews.map((text) => text.trim()).sort()).toEqual(['Plan from A', 'Plan from B']);
 	await closeHistory(a.page);
 });
 

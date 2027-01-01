@@ -1,4 +1,4 @@
-import type { Note } from '../Database';
+import type { Note, NotePermission } from '../Database';
 
 /** What to do with the local copy of a note, given the version on the server. */
 export type MergeAction =
@@ -10,15 +10,16 @@ export type MergeAction =
 	| 'delete-local';
 
 /**
- * Decides how to merge a note from the server into the local database. Edits
- * follow last-write-wins on `updatedAt`, and deletions always win over edits.
+ * Decides how to merge a note from the server into the local database. Local changes that weren't
+ * sent yet are kept, unless it's not known which version they were made to, or the user may only
+ * view the note now: then the last change wins, by `updatedAt`. Deletions always win over edits.
  *
  * Once a deletion has reached the server, the server only has the note again if it was brought
  * back, by restoring a backup: then the note comes back here too.
  */
 export function mergeServerNote(
-	local: Pick<Note<Uint8Array>, 'updatedAt' | 'deletedAt' | 'dirty'> | undefined,
-	server: { updatedAt: Date; deletedAt: Date | null }
+	local: Pick<Note<Uint8Array>, 'updatedAt' | 'deletedAt' | 'dirty' | 'base'> | undefined,
+	server: { updatedAt: Date; deletedAt: Date | null; permissions?: NotePermission }
 ): MergeAction {
 	if (server.deletedAt) {
 		return local && !local.deletedAt ? 'delete-local' : 'keep-local';
@@ -26,6 +27,8 @@ export function mergeServerNote(
 	if (!local) return 'take-server';
 	// A local deletion that hasn't been pushed yet wins; one that has, was undone on the server.
 	if (local.deletedAt) return local.dirty === 0 ? 'take-server' : 'keep-local';
+	// Its changes are sent next, and merged if the server refuses them. See `Conflicts.ts`.
+	if (local.dirty && local.base !== undefined && server.permissions !== 'view') return 'keep-local';
 	return server.updatedAt > local.updatedAt ? 'take-server' : 'keep-local';
 }
 

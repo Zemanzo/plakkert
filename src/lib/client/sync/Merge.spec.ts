@@ -24,6 +24,15 @@ describe('mergeServerNote', () => {
 		);
 	});
 
+	it('keeps changes that are sent next, unless the user may only view the note now', () => {
+		const local = { updatedAt: earlier, dirty: 1 as const, base: null };
+		const server = { updatedAt: later, deletedAt: null };
+		expect(mergeServerNote(local, server)).toBe('keep-local');
+		expect(mergeServerNote(local, { ...server, permissions: 'view' })).toBe('take-server');
+		// Made by an app that didn't remember which version it changed.
+		expect(mergeServerNote({ ...local, base: undefined }, server)).toBe('take-server');
+	});
+
 	it('deletes local notes that were deleted on the server, even with newer local edits', () => {
 		expect(mergeServerNote({ updatedAt: later }, { updatedAt: earlier, deletedAt: earlier })).toBe(
 			'delete-local'

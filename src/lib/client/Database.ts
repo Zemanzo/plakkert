@@ -38,6 +38,24 @@ export interface Note<TData extends NoteData | Uint8Array = NoteData> {
 	 * null when they don't. Missing until the note came from the server since there's history.
 	 */
 	historySince?: number | null;
+	/**
+	 * While there are changes to send: the version on the server that they were made to, so that
+	 * changes made elsewhere meanwhile are noticed and merged (see `sync/Conflicts.ts`). Null for a
+	 * new note, which the server doesn't have yet. Missing for changes made by an earlier version of
+	 * the app, which are sent without it: then the last change wins.
+	 */
+	base?: NoteBase | null;
+	/**
+	 * Which versions (their `updatedAt`) were sent since `base`. The server may have stored one
+	 * without this device hearing of it, and that's no change from elsewhere.
+	 */
+	sentAt?: number[];
+}
+
+/** A version of a note as the server had it, encrypted. */
+export interface NoteBase {
+	updatedAt: Date;
+	data: Uint8Array;
 }
 
 /**
